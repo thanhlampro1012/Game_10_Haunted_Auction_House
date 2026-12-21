@@ -1,0 +1,192 @@
+{
+  "name": "Game_10_Haunted_Auction_House",
+  "className": "DataModel",
+  "children": [
+    {
+      "name": "ReplicatedStorage",
+      "className": "ReplicatedStorage",
+      "children": [
+        {
+          "name": "Shared",
+          "className": "Folder",
+          "filePaths": [
+            "src/shared"
+          ],
+          "children": [
+            {
+              "name": "GameConfig",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/shared/GameConfig.luau"
+              ]
+            },
+            {
+              "name": "GameTypes",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/shared/GameTypes.luau"
+              ]
+            },
+            {
+              "name": "Localization",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/shared/Localization.luau"
+              ]
+            },
+            {
+              "name": "MonetizationConfig",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/shared/MonetizationConfig.luau"
+              ]
+            },
+            {
+              "name": "RemoteNames",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/shared/RemoteNames.luau"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "ServerScriptService",
+      "className": "ServerScriptService",
+      "children": [
+        {
+          "name": "Server",
+          "className": "Script",
+          "filePaths": [
+            "src/server",
+            "src/server/init.server.luau"
+          ],
+          "children": [
+            {
+              "name": "AuctionAndHauntService",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/AuctionAndHauntService.luau"
+              ]
+            },
+            {
+              "name": "BadgeAndCodexService",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/BadgeAndCodexService.luau"
+              ]
+            },
+            {
+              "name": "DataProfileService",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/DataProfileService.luau"
+              ]
+            },
+            {
+              "name": "LeaderboardService",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/LeaderboardService.luau"
+              ]
+            },
+            {
+              "name": "MapBuilder",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/MapBuilder.luau"
+              ]
+            },
+            {
+              "name": "MonetizationService",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/MonetizationService.luau"
+              ]
+            },
+            {
+              "name": "SecurityGuard",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/SecurityGuard.luau"
+              ]
+            },
+            {
+              "name": "TelemetryService",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/TelemetryService.luau"
+              ]
+            },
+            {
+              "name": "TradeService",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/TradeService.luau"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "StarterPlayer",
+      "className": "StarterPlayer",
+      "children": [
+        {
+          "name": "StarterPlayerScripts",
+          "className": "StarterPlayerScripts",
+          "children": [
+            {
+              "name": "Client",
+              "className": "LocalScript",
+              "filePaths": [
+                "src/client",
+                "src/client/init.client.luau"
+              ],
+              "children": [
+                {
+                  "name": "CodexPanel",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/CodexPanel.luau"
+                  ]
+                },
+                {
+                  "name": "EffectsAndAudioController",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/EffectsAndAudioController.luau"
+                  ]
+                },
+                {
+                  "name": "HudController",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/HudController.luau"
+                  ]
+                },
+                {
+                  "name": "OnboardingGuide",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/OnboardingGuide.luau"
+                  ]
+                },
+                {
+                  "name": "TradePanel",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/TradePanel.luau"
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
