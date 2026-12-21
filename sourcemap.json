@@ -121,6 +121,13 @@
               ]
             },
             {
+              "name": "TradeJournal",
+              "className": "ModuleScript",
+              "filePaths": [
+                "src/server/TradeJournal.luau"
+              ]
+            },
+            {
               "name": "TradeService",
               "className": "ModuleScript",
               "filePaths": [
@@ -176,10 +183,24 @@
                   ]
                 },
                 {
+                  "name": "RelicModelBuilder",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/RelicModelBuilder.luau"
+                  ]
+                },
+                {
                   "name": "TradePanel",
                   "className": "ModuleScript",
                   "filePaths": [
                     "src/client/TradePanel.luau"
+                  ]
+                },
+                {
+                  "name": "WorldAnimator",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/WorldAnimator.luau"
                   ]
                 }
               ]

@@ -58,7 +58,7 @@ local function ensureHallDecor(folder: Folder)
 	end
 
 	local function place(name: string, size: Vector3, position: Vector3, color: Color3, material: Enum.Material,
-		tilt: number?, roll: number?, ball: boolean?)
+		tilt: number?, roll: number?, ball: boolean?, yaw: number?)
 		if folder:FindFirstChild(name) then
 			return
 		end
@@ -72,7 +72,7 @@ local function ensureHallDecor(folder: Folder)
 		part.TopSurface = Enum.SurfaceType.Smooth
 		part.BottomSurface = Enum.SurfaceType.Smooth
 		part.Size = size
-		part.CFrame = CFrame.new(position) * CFrame.Angles(math.rad(tilt or 0), 0, math.rad(roll or 0))
+		part.CFrame = CFrame.new(position) * CFrame.Angles(math.rad(tilt or 0), math.rad(yaw or 0), math.rad(roll or 0))
 		part.Color = color
 		part.Material = material
 		if ball then
@@ -115,21 +115,25 @@ local function ensureHallDecor(folder: Folder)
 	local velvet = Color3.fromRGB(108, 21, 48)
 	local enamel = Color3.fromRGB(35, 24, 53)
 	local amber = Color3.fromRGB(255, 188, 99)
+	local violet = Color3.fromRGB(109, 40, 217)
+	local silver = Color3.fromRGB(203, 213, 225)
+	local slateCoat = Color3.fromRGB(71, 85, 105)
+	local porcelain = Color3.fromRGB(241, 218, 196)
 	place("Plinth_West_1", Vector3.new(2.8, 1.2, 2.8), Vector3.new(-34.5, 0.6, -30), paleStone, Enum.Material.Marble)
 	place("Pillar_West_1", Vector3.new(1.85, 15.6, 1.85), Vector3.new(-34.5, 9, -30), stone, Enum.Material.Slate)
 	place("Capital_West_1", Vector3.new(2.7, 0.48, 2.7), Vector3.new(-34.5, 11.5, -30), gold, Enum.Material.Metal)
-	place("Arch_West_1_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, -25), walnut, Enum.Material.Wood, -31, 0)
-	place("Arch_West_1_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, -15), walnut, Enum.Material.Wood, 31, 0)
+	place("Arch_West_1_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, -25), walnut, Enum.Material.Wood, -31, 0, false, 0)
+	place("Arch_West_1_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, -15), walnut, Enum.Material.Wood, 31, 0, false, 0)
 	place("Plinth_West_2", Vector3.new(2.8, 1.2, 2.8), Vector3.new(-34.5, 0.6, -10), paleStone, Enum.Material.Marble)
 	place("Pillar_West_2", Vector3.new(1.85, 15.6, 1.85), Vector3.new(-34.5, 9, -10), stone, Enum.Material.Slate)
 	place("Capital_West_2", Vector3.new(2.7, 0.48, 2.7), Vector3.new(-34.5, 11.5, -10), gold, Enum.Material.Metal)
-	place("Arch_West_2_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, -5), walnut, Enum.Material.Wood, -31, 0)
-	place("Arch_West_2_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, 5), walnut, Enum.Material.Wood, 31, 0)
+	place("Arch_West_2_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, -5), walnut, Enum.Material.Wood, -31, 0, false, 0)
+	place("Arch_West_2_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, 5), walnut, Enum.Material.Wood, 31, 0, false, 0)
 	place("Plinth_West_3", Vector3.new(2.8, 1.2, 2.8), Vector3.new(-34.5, 0.6, 10), paleStone, Enum.Material.Marble)
 	place("Pillar_West_3", Vector3.new(1.85, 15.6, 1.85), Vector3.new(-34.5, 9, 10), stone, Enum.Material.Slate)
 	place("Capital_West_3", Vector3.new(2.7, 0.48, 2.7), Vector3.new(-34.5, 11.5, 10), gold, Enum.Material.Metal)
-	place("Arch_West_3_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, 15), walnut, Enum.Material.Wood, -31, 0)
-	place("Arch_West_3_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, 25), walnut, Enum.Material.Wood, 31, 0)
+	place("Arch_West_3_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, 15), walnut, Enum.Material.Wood, -31, 0, false, 0)
+	place("Arch_West_3_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(-34.5, 14.5, 25), walnut, Enum.Material.Wood, 31, 0, false, 0)
 	place("Plinth_West_4", Vector3.new(2.8, 1.2, 2.8), Vector3.new(-34.5, 0.6, 30), paleStone, Enum.Material.Marble)
 	place("Pillar_West_4", Vector3.new(1.85, 15.6, 1.85), Vector3.new(-34.5, 9, 30), stone, Enum.Material.Slate)
 	place("Capital_West_4", Vector3.new(2.7, 0.48, 2.7), Vector3.new(-34.5, 11.5, 30), gold, Enum.Material.Metal)
@@ -137,18 +141,18 @@ local function ensureHallDecor(folder: Folder)
 	place("Plinth_East_1", Vector3.new(2.8, 1.2, 2.8), Vector3.new(34.5, 0.6, -30), paleStone, Enum.Material.Marble)
 	place("Pillar_East_1", Vector3.new(1.85, 15.6, 1.85), Vector3.new(34.5, 9, -30), stone, Enum.Material.Slate)
 	place("Capital_East_1", Vector3.new(2.7, 0.48, 2.7), Vector3.new(34.5, 11.5, -30), gold, Enum.Material.Metal)
-	place("Arch_East_1_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, -25), walnut, Enum.Material.Wood, -31, 0)
-	place("Arch_East_1_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, -15), walnut, Enum.Material.Wood, 31, 0)
+	place("Arch_East_1_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, -25), walnut, Enum.Material.Wood, -31, 0, false, 0)
+	place("Arch_East_1_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, -15), walnut, Enum.Material.Wood, 31, 0, false, 0)
 	place("Plinth_East_2", Vector3.new(2.8, 1.2, 2.8), Vector3.new(34.5, 0.6, -10), paleStone, Enum.Material.Marble)
 	place("Pillar_East_2", Vector3.new(1.85, 15.6, 1.85), Vector3.new(34.5, 9, -10), stone, Enum.Material.Slate)
 	place("Capital_East_2", Vector3.new(2.7, 0.48, 2.7), Vector3.new(34.5, 11.5, -10), gold, Enum.Material.Metal)
-	place("Arch_East_2_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, -5), walnut, Enum.Material.Wood, -31, 0)
-	place("Arch_East_2_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, 5), walnut, Enum.Material.Wood, 31, 0)
+	place("Arch_East_2_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, -5), walnut, Enum.Material.Wood, -31, 0, false, 0)
+	place("Arch_East_2_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, 5), walnut, Enum.Material.Wood, 31, 0, false, 0)
 	place("Plinth_East_3", Vector3.new(2.8, 1.2, 2.8), Vector3.new(34.5, 0.6, 10), paleStone, Enum.Material.Marble)
 	place("Pillar_East_3", Vector3.new(1.85, 15.6, 1.85), Vector3.new(34.5, 9, 10), stone, Enum.Material.Slate)
 	place("Capital_East_3", Vector3.new(2.7, 0.48, 2.7), Vector3.new(34.5, 11.5, 10), gold, Enum.Material.Metal)
-	place("Arch_East_3_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, 15), walnut, Enum.Material.Wood, -31, 0)
-	place("Arch_East_3_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, 25), walnut, Enum.Material.Wood, 31, 0)
+	place("Arch_East_3_5", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, 15), walnut, Enum.Material.Wood, -31, 0, false, 0)
+	place("Arch_East_3_15", Vector3.new(1.2, 0.65, 11.7), Vector3.new(34.5, 14.5, 25), walnut, Enum.Material.Wood, 31, 0, false, 0)
 	place("Plinth_East_4", Vector3.new(2.8, 1.2, 2.8), Vector3.new(34.5, 0.6, 30), paleStone, Enum.Material.Marble)
 	place("Pillar_East_4", Vector3.new(1.85, 15.6, 1.85), Vector3.new(34.5, 9, 30), stone, Enum.Material.Slate)
 	place("Capital_East_4", Vector3.new(2.7, 0.48, 2.7), Vector3.new(34.5, 11.5, 30), gold, Enum.Material.Metal)
@@ -159,31 +163,31 @@ local function ensureHallDecor(folder: Folder)
 	place("RoofBeam_31", Vector3.new(69, 0.6, 0.8), Vector3.new(0, 17.7, 31), walnut, Enum.Material.Wood)
 	place("Drape_1", Vector3.new(12, 10.6, 0.24), Vector3.new(-16, 7.3, -35.7), velvet, Enum.Material.Fabric)
 	place("VaultLintel_1", Vector3.new(10.35, 0.32, 8.3), Vector3.new(-16, 11.16, -24), bronze, Enum.Material.Metal)
-	place("VaultSeal_1", Vector3.new(2.2, 2.2, 0.16), Vector3.new(-16, 6, -19.9), gold, Enum.Material.Metal, 0, 45)
-	place("VaultInset_1", Vector3.new(1.72, 1.72, 0.12), Vector3.new(-16, 6, -19.79), enamel, Enum.Material.SmoothPlastic, 0, 45)
+	place("VaultSeal_1", Vector3.new(2.2, 2.2, 0.16), Vector3.new(-16, 6, -19.9), gold, Enum.Material.Metal, 0, 45, false, 0)
+	place("VaultInset_1", Vector3.new(1.72, 1.72, 0.12), Vector3.new(-16, 6, -19.79), enamel, Enum.Material.SmoothPlastic, 0, 45, false, 0)
 	place("VaultKey_1", Vector3.new(0.32, 1.1, 0.1), Vector3.new(-16, 6, -19.7), gold, Enum.Material.Metal)
 	place("VaultRail_1_-1", Vector3.new(0.23, 9, 0.23), Vector3.new(-20.53, 6.5, -19.9), bronze, Enum.Material.Metal)
-	place("StageArch_1_-1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(-19.2, 12.5, -35.35), gold, Enum.Material.Metal, 0, 33)
+	place("StageArch_1_-1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(-19.2, 12.5, -35.35), gold, Enum.Material.Metal, 0, 33, false, 0)
 	place("VaultRail_1_1", Vector3.new(0.23, 9, 0.23), Vector3.new(-11.469999999999999, 6.5, -19.9), bronze, Enum.Material.Metal)
-	place("StageArch_1_1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(-12.8, 12.5, -35.35), gold, Enum.Material.Metal, 0, -33)
+	place("StageArch_1_1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(-12.8, 12.5, -35.35), gold, Enum.Material.Metal, 0, -33, false, 0)
 	place("Drape_2", Vector3.new(12, 10.6, 0.24), Vector3.new(0, 7.3, -35.7), velvet, Enum.Material.Fabric)
 	place("VaultLintel_2", Vector3.new(10.35, 0.32, 8.3), Vector3.new(0, 11.16, -24), bronze, Enum.Material.Metal)
-	place("VaultSeal_2", Vector3.new(2.2, 2.2, 0.16), Vector3.new(0, 6, -19.9), gold, Enum.Material.Metal, 0, 45)
-	place("VaultInset_2", Vector3.new(1.72, 1.72, 0.12), Vector3.new(0, 6, -19.79), enamel, Enum.Material.SmoothPlastic, 0, 45)
+	place("VaultSeal_2", Vector3.new(2.2, 2.2, 0.16), Vector3.new(0, 6, -19.9), gold, Enum.Material.Metal, 0, 45, false, 0)
+	place("VaultInset_2", Vector3.new(1.72, 1.72, 0.12), Vector3.new(0, 6, -19.79), enamel, Enum.Material.SmoothPlastic, 0, 45, false, 0)
 	place("VaultKey_2", Vector3.new(0.32, 1.1, 0.1), Vector3.new(0, 6, -19.7), gold, Enum.Material.Metal)
 	place("VaultRail_2_-1", Vector3.new(0.23, 9, 0.23), Vector3.new(-4.53, 6.5, -19.9), bronze, Enum.Material.Metal)
-	place("StageArch_2_-1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(-3.2, 12.5, -35.35), gold, Enum.Material.Metal, 0, 33)
+	place("StageArch_2_-1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(-3.2, 12.5, -35.35), gold, Enum.Material.Metal, 0, 33, false, 0)
 	place("VaultRail_2_1", Vector3.new(0.23, 9, 0.23), Vector3.new(4.53, 6.5, -19.9), bronze, Enum.Material.Metal)
-	place("StageArch_2_1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(3.2, 12.5, -35.35), gold, Enum.Material.Metal, 0, -33)
+	place("StageArch_2_1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(3.2, 12.5, -35.35), gold, Enum.Material.Metal, 0, -33, false, 0)
 	place("Drape_3", Vector3.new(12, 10.6, 0.24), Vector3.new(16, 7.3, -35.7), velvet, Enum.Material.Fabric)
 	place("VaultLintel_3", Vector3.new(10.35, 0.32, 8.3), Vector3.new(16, 11.16, -24), bronze, Enum.Material.Metal)
-	place("VaultSeal_3", Vector3.new(2.2, 2.2, 0.16), Vector3.new(16, 6, -19.9), gold, Enum.Material.Metal, 0, 45)
-	place("VaultInset_3", Vector3.new(1.72, 1.72, 0.12), Vector3.new(16, 6, -19.79), enamel, Enum.Material.SmoothPlastic, 0, 45)
+	place("VaultSeal_3", Vector3.new(2.2, 2.2, 0.16), Vector3.new(16, 6, -19.9), gold, Enum.Material.Metal, 0, 45, false, 0)
+	place("VaultInset_3", Vector3.new(1.72, 1.72, 0.12), Vector3.new(16, 6, -19.79), enamel, Enum.Material.SmoothPlastic, 0, 45, false, 0)
 	place("VaultKey_3", Vector3.new(0.32, 1.1, 0.1), Vector3.new(16, 6, -19.7), gold, Enum.Material.Metal)
 	place("VaultRail_3_-1", Vector3.new(0.23, 9, 0.23), Vector3.new(11.469999999999999, 6.5, -19.9), bronze, Enum.Material.Metal)
-	place("StageArch_3_-1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(12.8, 12.5, -35.35), gold, Enum.Material.Metal, 0, 33)
+	place("StageArch_3_-1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(12.8, 12.5, -35.35), gold, Enum.Material.Metal, 0, 33, false, 0)
 	place("VaultRail_3_1", Vector3.new(0.23, 9, 0.23), Vector3.new(20.53, 6.5, -19.9), bronze, Enum.Material.Metal)
-	place("StageArch_3_1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(19.2, 12.5, -35.35), gold, Enum.Material.Metal, 0, -33)
+	place("StageArch_3_1", Vector3.new(7.65, 0.4, 0.55), Vector3.new(19.2, 12.5, -35.35), gold, Enum.Material.Metal, 0, -33, false, 0)
 	place("StageTrim_Left", Vector3.new(0.4, 0.14, 17.2), Vector3.new(-27.8, 2.07, -24), gold, Enum.Material.Metal)
 	place("StageTrim_Right", Vector3.new(0.4, 0.14, 17.2), Vector3.new(27.8, 2.07, -24), gold, Enum.Material.Metal)
 	place("StageTrim_Front", Vector3.new(56, 0.14, 0.4), Vector3.new(0, 2.07, -15.2), gold, Enum.Material.Metal)
@@ -192,20 +196,20 @@ local function ensureHallDecor(folder: Folder)
 	place("PodiumFoot", Vector3.new(4.45, 0.38, 2.6), Vector3.new(8, 2.19, -17), bronze, Enum.Material.Metal)
 	place("PodiumTop", Vector3.new(4.7, 0.35, 2.7), Vector3.new(8, 5.275, -17), ebony, Enum.Material.Wood)
 	place("PodiumLip", Vector3.new(4.75, 0.12, 2.75), Vector3.new(8, 5.05, -17), gold, Enum.Material.Metal)
-	place("PodiumCrest", Vector3.new(1.35, 1.35, 0.11), Vector3.new(8, 3.7, -15.81), gold, Enum.Material.Metal, 0, 45)
-	place("PodiumGem", Vector3.new(0.9, 0.9, 0.12), Vector3.new(8, 3.7, -15.73), velvet, Enum.Material.Fabric, 0, 45)
+	place("PodiumCrest", Vector3.new(1.35, 1.35, 0.11), Vector3.new(8, 3.7, -15.81), gold, Enum.Material.Metal, 0, 45, false, 0)
+	place("PodiumGem", Vector3.new(0.9, 0.9, 0.12), Vector3.new(8, 3.7, -15.73), velvet, Enum.Material.Fabric, 0, 45, false, 0)
 	place("SoundBlock", Vector3.new(1.55, 0.19, 1.4), Vector3.new(6.95, 5.545, -16.8), bronze, Enum.Material.Metal)
 	place("AuctionGavel", Vector3.new(0.78, 1.24, 0.78), Vector3.new(6.95, 6.26, -16.8), ebony, Enum.Material.Wood)
 	place("GavelBandTop", Vector3.new(0.88, 0.16, 0.88), Vector3.new(6.95, 6.72, -16.8), gold, Enum.Material.Metal)
 	place("GavelBandBase", Vector3.new(0.88, 0.16, 0.88), Vector3.new(6.95, 5.8, -16.8), gold, Enum.Material.Metal)
-	place("GavelHandle", Vector3.new(2.65, 0.22, 0.22), Vector3.new(8.37, 5.95, -16.8), walnut, Enum.Material.Wood, 0, -14)
-	place("GavelGrip", Vector3.new(0.86, 0.32, 0.32), Vector3.new(9.34, 5.71, -16.8), gold, Enum.Material.Metal, 0, -14)
+	place("GavelHandle", Vector3.new(2.65, 0.22, 0.22), Vector3.new(8.37, 5.95, -16.8), walnut, Enum.Material.Wood, 0, -14, false, 0)
+	place("GavelGrip", Vector3.new(0.86, 0.32, 0.32), Vector3.new(9.34, 5.71, -16.8), gold, Enum.Material.Metal, 0, -14, false, 0)
 	place("CeilingBeam", Vector3.new(69, 0.8, 1.3), Vector3.new(0, 17.5, -4), ebony, Enum.Material.Wood)
 	place("ChandelierChain", Vector3.new(0.24, 3.2, 0.24), Vector3.new(0, 15.6, -4), bronze, Enum.Material.Metal)
 	place("ChandelierCross", Vector3.new(8, 0.22, 0.34), Vector3.new(0, 14.2, -4), gold, Enum.Material.Metal)
 	place("ChandelierRail", Vector3.new(0.34, 0.22, 8), Vector3.new(0, 14.2, -4), gold, Enum.Material.Metal)
 	place("ChandelierCrown", Vector3.new(1.9, 0.32, 1.9), Vector3.new(0, 14, -4), bronze, Enum.Material.Metal)
-	place("Chandelier", Vector3.new(1.85, 1.85, 1.85), Vector3.new(0, 13.3, -4), amber, Enum.Material.Neon, 0, 0, true)
+	place("Chandelier", Vector3.new(1.85, 1.85, 1.85), Vector3.new(0, 13.3, -4), amber, Enum.Material.Neon, 0, 0, true, 0)
 	place("CandleCup_1", Vector3.new(0.72, 0.32, 0.72), Vector3.new(-3.8, 14.4, -4), bronze, Enum.Material.Metal)
 	place("Candle_1", Vector3.new(0.36, 1, 0.36), Vector3.new(-3.8, 15, -4), amber, Enum.Material.Neon)
 	place("CandleCup_2", Vector3.new(0.72, 0.32, 0.72), Vector3.new(3.8, 14.4, -4), bronze, Enum.Material.Metal)
@@ -214,10 +218,22 @@ local function ensureHallDecor(folder: Folder)
 	place("Candle_3", Vector3.new(0.36, 1, 0.36), Vector3.new(0, 15, -7.8), amber, Enum.Material.Neon)
 	place("CandleCup_4", Vector3.new(0.72, 0.32, 0.72), Vector3.new(0, 14.4, -0.2), bronze, Enum.Material.Metal)
 	place("Candle_4", Vector3.new(0.36, 1, 0.36), Vector3.new(0, 15, -0.2), amber, Enum.Material.Neon)
-	place("Leaderboard_Coins", Vector3.new(16, 13, 0.28), Vector3.new(-10, 8.5, 35.8), enamel, Enum.Material.SmoothPlastic)
-	place("BoardFrame_Coins", Vector3.new(16.45, 13.45, 0.14), Vector3.new(-10, 8.5, 35.92), gold, Enum.Material.Metal)
-	place("Leaderboard_Purified", Vector3.new(16, 13, 0.28), Vector3.new(10, 8.5, 35.8), enamel, Enum.Material.SmoothPlastic)
-	place("BoardFrame_Purified", Vector3.new(16.45, 13.45, 0.14), Vector3.new(10, 8.5, 35.92), gold, Enum.Material.Metal)
+	place("Leaderboard_Coins", Vector3.new(14.5, 9.6, 0.28), Vector3.new(-35.4, 6.2, -20), enamel, Enum.Material.SmoothPlastic, 0, 0, false, -90)
+	place("BoardFrame_Coins", Vector3.new(14.95, 10.05, 0.14), Vector3.new(-35.56, 6.2, -20), gold, Enum.Material.Metal, 0, 0, false, -90)
+	place("Leaderboard_Purified", Vector3.new(14.5, 9.6, 0.28), Vector3.new(35.4, 6.2, -20), enamel, Enum.Material.SmoothPlastic, 0, 0, false, 90)
+	place("BoardFrame_Purified", Vector3.new(14.95, 10.05, 0.14), Vector3.new(35.56, 6.2, -20), gold, Enum.Material.Metal, 0, 0, false, 90)
+	place("BotBody_BaronVex", Vector3.new(2.1, 3.3, 1.3), Vector3.new(-9, 1.65, -9), velvet, Enum.Material.Fabric)
+	place("BotHead_BaronVex", Vector3.new(1.35, 1.35, 1.35), Vector3.new(-9, 3.95, -9), porcelain, Enum.Material.SmoothPlastic, 0, 0, true, 0)
+	place("BotHat_BaronVex", Vector3.new(1.6, 0.65, 1.6), Vector3.new(-9, 4.7, -9), gold, Enum.Material.Metal)
+	place("BotPaddle_BaronVex", Vector3.new(0.95, 1.25, 0.18), Vector3.new(-7.75, 3.6, -9.3), paleStone, Enum.Material.Marble)
+	place("BotBody_LadyMira", Vector3.new(2.1, 3.3, 1.3), Vector3.new(0, 1.65, -10.5), violet, Enum.Material.Fabric)
+	place("BotHead_LadyMira", Vector3.new(1.35, 1.35, 1.35), Vector3.new(0, 3.95, -10.5), porcelain, Enum.Material.SmoothPlastic, 0, 0, true, 0)
+	place("BotHat_LadyMira", Vector3.new(1.6, 0.65, 1.6), Vector3.new(0, 4.7, -10.5), silver, Enum.Material.Metal)
+	place("BotPaddle_LadyMira", Vector3.new(0.95, 1.25, 0.18), Vector3.new(1.25, 3.6, -10.8), paleStone, Enum.Material.Marble)
+	place("BotBody_CheapBob", Vector3.new(2.1, 3.3, 1.3), Vector3.new(9, 1.65, -9), slateCoat, Enum.Material.Fabric)
+	place("BotHead_CheapBob", Vector3.new(1.35, 1.35, 1.35), Vector3.new(9, 3.95, -9), porcelain, Enum.Material.SmoothPlastic, 0, 0, true, 0)
+	place("BotHat_CheapBob", Vector3.new(1.6, 0.65, 1.6), Vector3.new(9, 4.7, -9), bronze, Enum.Material.Metal)
+	place("BotPaddle_CheapBob", Vector3.new(0.95, 1.25, 0.18), Vector3.new(10.25, 3.6, -9.3), paleStone, Enum.Material.Marble)
 	place("GallerySign_1", Vector3.new(11, 2, 0.3), Vector3.new(-24, 7.83, 19.6), enamel, Enum.Material.SmoothPlastic)
 	place("SignCrown_1", Vector3.new(11.35, 0.12, 0.4), Vector3.new(-24, 8.89, 19.6), gold, Enum.Material.Metal)
 	place("SignSill_1", Vector3.new(11.35, 0.12, 0.4), Vector3.new(-24, 6.77, 19.6), gold, Enum.Material.Metal)
@@ -238,6 +254,26 @@ local function ensureHallDecor(folder: Folder)
 	place("SignSill_4", Vector3.new(11.35, 0.12, 0.4), Vector3.new(24, 6.77, 19.6), gold, Enum.Material.Metal)
 	place("SignLeft_4", Vector3.new(0.09, 8.54, 0.09), Vector3.new(19.4, 13.18, 19.6), bronze, Enum.Material.Metal)
 	place("SignRight_4", Vector3.new(0.09, 8.54, 0.09), Vector3.new(28.6, 13.18, 19.6), bronze, Enum.Material.Metal)
+	place("GallerySign_5", Vector3.new(11, 2, 0.3), Vector3.new(-24, 7.83, 5.6), enamel, Enum.Material.SmoothPlastic)
+	place("SignCrown_5", Vector3.new(11.35, 0.12, 0.4), Vector3.new(-24, 8.89, 5.6), gold, Enum.Material.Metal)
+	place("SignSill_5", Vector3.new(11.35, 0.12, 0.4), Vector3.new(-24, 6.77, 5.6), gold, Enum.Material.Metal)
+	place("SignLeft_5", Vector3.new(0.09, 8.54, 0.09), Vector3.new(-28.6, 13.18, 5.6), bronze, Enum.Material.Metal)
+	place("SignRight_5", Vector3.new(0.09, 8.54, 0.09), Vector3.new(-19.4, 13.18, 5.6), bronze, Enum.Material.Metal)
+	place("GallerySign_6", Vector3.new(11, 2, 0.3), Vector3.new(24, 7.83, 5.6), enamel, Enum.Material.SmoothPlastic)
+	place("SignCrown_6", Vector3.new(11.35, 0.12, 0.4), Vector3.new(24, 8.89, 5.6), gold, Enum.Material.Metal)
+	place("SignSill_6", Vector3.new(11.35, 0.12, 0.4), Vector3.new(24, 6.77, 5.6), gold, Enum.Material.Metal)
+	place("SignLeft_6", Vector3.new(0.09, 8.54, 0.09), Vector3.new(19.4, 13.18, 5.6), bronze, Enum.Material.Metal)
+	place("SignRight_6", Vector3.new(0.09, 8.54, 0.09), Vector3.new(28.6, 13.18, 5.6), bronze, Enum.Material.Metal)
+	place("GallerySign_7", Vector3.new(11, 2, 0.3), Vector3.new(-24, 7.83, 32.6), enamel, Enum.Material.SmoothPlastic)
+	place("SignCrown_7", Vector3.new(11.35, 0.12, 0.4), Vector3.new(-24, 8.89, 32.6), gold, Enum.Material.Metal)
+	place("SignSill_7", Vector3.new(11.35, 0.12, 0.4), Vector3.new(-24, 6.77, 32.6), gold, Enum.Material.Metal)
+	place("SignLeft_7", Vector3.new(0.09, 8.54, 0.09), Vector3.new(-28.6, 13.18, 32.6), bronze, Enum.Material.Metal)
+	place("SignRight_7", Vector3.new(0.09, 8.54, 0.09), Vector3.new(-19.4, 13.18, 32.6), bronze, Enum.Material.Metal)
+	place("GallerySign_8", Vector3.new(11, 2, 0.3), Vector3.new(24, 7.83, 32.6), enamel, Enum.Material.SmoothPlastic)
+	place("SignCrown_8", Vector3.new(11.35, 0.12, 0.4), Vector3.new(24, 8.89, 32.6), gold, Enum.Material.Metal)
+	place("SignSill_8", Vector3.new(11.35, 0.12, 0.4), Vector3.new(24, 6.77, 32.6), gold, Enum.Material.Metal)
+	place("SignLeft_8", Vector3.new(0.09, 8.54, 0.09), Vector3.new(19.4, 13.18, 32.6), bronze, Enum.Material.Metal)
+	place("SignRight_8", Vector3.new(0.09, 8.54, 0.09), Vector3.new(28.6, 13.18, 32.6), bronze, Enum.Material.Metal)
 	-- END GENERATED PARTS
 end
 -- END HALL DECOR
@@ -307,10 +343,55 @@ function MapBuilder.setPhaseLighting(isNight: boolean, bloodMoon: boolean?)
 	end
 end
 
+-- Có thể nâng cấp place cũ mà không di chuyển hoặc tạo trùng bệ đã có.
+local function ensureGalleries(folder: Folder)
+	local function ensurePart(parent: Folder, name: string, size: Vector3, pos: Vector3, color: Color3,
+		material: Enum.Material, collision: boolean?, transparency: number?): Part
+		local existing = parent:FindFirstChild(name)
+		if existing and existing:IsA("Part") then
+			return existing
+		end
+		return makePart(parent, name, size, pos, color, material, collision, transparency)
+	end
+	for gIdx, gPos in ipairs(GameConfig.GALLERY_ORIGINS) do
+		ensurePart(
+			folder,
+			"GalleryBase_" .. tostring(gIdx),
+			Vector3.new(12, 0.4, 10),
+			Vector3.new(gPos.X, 0.2, gPos.Z),
+			Color3.fromRGB(51, 65, 85),
+			Enum.Material.SmoothPlastic
+		)
+		for pIdx = 1, 3 do
+			local offsetX = (pIdx - 2) * 3.5
+			ensurePart(
+				folder,
+				"Pedestal_" .. tostring(gIdx) .. "_" .. tostring(pIdx),
+				Vector3.new(2.2, 2.4, 2.2),
+				Vector3.new(gPos.X + offsetX, 1.4, gPos.Z),
+				Color3.fromRGB(226, 232, 240),
+				Enum.Material.Marble
+			)
+			local orb = ensurePart(
+				folder,
+				"RelicOrb_" .. tostring(gIdx) .. "_" .. tostring(pIdx),
+				Vector3.new(1.5, 1.5, 1.5),
+				Vector3.new(gPos.X + offsetX, 3.4, gPos.Z),
+				Color3.fromRGB(148, 163, 184),
+				Enum.Material.Neon,
+				false,
+				0.75
+			)
+			orb.Shape = Enum.PartType.Ball
+		end
+	end
+end
+
 function MapBuilder.ensureMapBuilt(): Folder
 	local existing = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)
 	if existing and existing:IsA("Folder") then
 		ensureHallDecor(existing)
+		ensureGalleries(existing)
 		MapBuilder.setPhaseLighting(false)
 		return existing
 	end
@@ -356,39 +437,7 @@ function MapBuilder.ensureMapBuilt(): Folder
 	makePart(folder, "SealingAltarBase", Vector3.new(10, 1.5, 10), Vector3.new(altarPos.X, 0.75, altarPos.Z), Color3.fromRGB(30, 41, 59), Enum.Material.Slate)
 	makePart(folder, "SealingAltarRing", Vector3.new(7.5, 0.35, 7.5), Vector3.new(altarPos.X, 1.65, altarPos.Z), Color3.fromRGB(56, 189, 248), Enum.Material.Neon, false)
 
-	-- 4 Khu trưng bày cá nhân (Gallery_1..4), mỗi khu 3 bệ cổ vật
-	for gIdx, gPos in ipairs(GameConfig.GALLERY_ORIGINS) do
-		makePart(
-			folder,
-			"GalleryBase_" .. tostring(gIdx),
-			Vector3.new(12, 0.4, 10),
-			Vector3.new(gPos.X, 0.2, gPos.Z),
-			Color3.fromRGB(51, 65, 85),
-			Enum.Material.SmoothPlastic
-		)
-		for pIdx = 1, 3 do
-			local offsetX = (pIdx - 2) * 3.5
-			makePart(
-				folder,
-				"Pedestal_" .. tostring(gIdx) .. "_" .. tostring(pIdx),
-				Vector3.new(2.2, 2.4, 2.2),
-				Vector3.new(gPos.X + offsetX, 1.4, gPos.Z),
-				Color3.fromRGB(226, 232, 240),
-				Enum.Material.Marble
-			)
-			local orb = makePart(
-				folder,
-				"RelicOrb_" .. tostring(gIdx) .. "_" .. tostring(pIdx),
-				Vector3.new(1.5, 1.5, 1.5),
-				Vector3.new(gPos.X + offsetX, 3.4, gPos.Z),
-				Color3.fromRGB(148, 163, 184),
-				Enum.Material.Neon,
-				false,
-				0.75
-			)
-			orb.Shape = Enum.PartType.Ball
-		end
-	end
+	ensureGalleries(folder)
 
 	-- Điểm xuất hiện sảnh
 	local spawn = Instance.new("SpawnLocation")

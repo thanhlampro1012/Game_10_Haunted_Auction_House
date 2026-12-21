@@ -158,11 +158,7 @@ local function refresh()
 	local global = false
 	local currentNames: { [number]: string } = {}
 	for _, player in ipairs(Players:GetPlayers()) do
-		if DataProfileService.isReady(player) then
-			if not DataProfileService.canPublishScore(player) then
-				global = false
-				break
-			end
+		if DataProfileService.canPublishScore(player) then
 			global = true
 			currentNames[player.UserId] = player.Name
 		end

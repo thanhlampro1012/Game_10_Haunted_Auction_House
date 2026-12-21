@@ -56,6 +56,7 @@ class Ornament(NamedTuple):
     tilt: float = 0
     roll: float = 0
     ball: bool = False
+    yaw: float = 0
 
 
 FINISHES = {
@@ -68,6 +69,10 @@ FINISHES = {
     "velvet": ((108, 21, 48), "Fabric"),
     "enamel": ((35, 24, 53), "SmoothPlastic"),
     "amber": ((255, 188, 99), "Neon"),
+    "violet": ((109, 40, 217), "Fabric"),
+    "silver": ((203, 213, 225), "Metal"),
+    "slateCoat": ((71, 85, 105), "Fabric"),
+    "porcelain": ((241, 218, 196), "SmoothPlastic"),
 }
 
 
@@ -140,20 +145,39 @@ def hall_decor() -> list[Ornament]:
         parts.append(Ornament(f"CandleCup_{i}", (0.72, 0.32, 0.72), (x, 14.4, z), "bronze"))
         parts.append(Ornament(f"Candle_{i}", (0.36, 1, 0.36), (x, 15, z), "amber"))
 
-    # Mặt Front hướng -Z, hai bảng tựa vào SouthWall, hai bên lối vào.
-    for name, x in (("Coins", -10), ("Purified", 10)):
+    # Hai bảng xếp hạng gắn tường Tây/Đông gần sân khấu, đặt dưới vòm (y=1.4..11.0 < arch 11.21).
+    parts.extend([
+        Ornament("Leaderboard_Coins", (14.5, 9.6, 0.28), (-35.4, 6.2, -20), "enamel", yaw=-90),
+        Ornament("BoardFrame_Coins", (14.95, 10.05, 0.14), (-35.56, 6.2, -20), "gold", yaw=-90),
+        Ornament("Leaderboard_Purified", (14.5, 9.6, 0.28), (35.4, 6.2, -20), "enamel", yaw=90),
+        Ornament("BoardFrame_Purified", (14.95, 10.05, 0.14), (35.56, 6.2, -20), "gold", yaw=90),
+    ])
+
+    # 3 AI Bot đối thủ đứng ở lối xem đấu giá, cầm bảng số đấu giá.
+    for bot_name, bx, bz, coat, hat in (
+        ("BaronVex", -9, -9, "velvet", "gold"),
+        ("LadyMira", 0, -10.5, "violet", "silver"),
+        ("CheapBob", 9, -9, "slateCoat", "bronze"),
+    ):
         parts.extend([
-            Ornament(f"Leaderboard_{name}", (16, 13, 0.28), (x, 8.5, 35.8), "enamel"),
-            Ornament(f"BoardFrame_{name}", (16.45, 13.45, 0.14), (x, 8.5, 35.92), "gold"),
+            Ornament(f"BotBody_{bot_name}", (2.1, 3.3, 1.3), (bx, 1.65, bz), coat),
+            Ornament(f"BotHead_{bot_name}", (1.35, 1.35, 1.35), (bx, 3.95, bz), "porcelain", ball=True),
+            Ornament(f"BotHat_{bot_name}", (1.6, 0.65, 1.6), (bx, 4.7, bz), hat),
+            Ornament(f"BotPaddle_{bot_name}", (0.95, 1.25, 0.18), (bx + 1.25, 3.6, bz - 0.3), "paleStone"),
         ])
 
-    for i, x in enumerate((-24, -8, 8, 24), 1):
+    gallery_positions = [
+        (-24, 16), (-8, 16), (8, 16), (24, 16),
+        (-24, 2), (24, 2), (-24, 29), (24, 29),
+    ]
+    for i, (x, gz) in enumerate(gallery_positions, 1):
+        sz = gz + 3.6
         parts.extend([
-            Ornament(f"GallerySign_{i}", (11, 2, 0.3), (x, 7.83, 19.6), "enamel"),
-            Ornament(f"SignCrown_{i}", (11.35, 0.12, 0.4), (x, 8.89, 19.6), "gold"),
-            Ornament(f"SignSill_{i}", (11.35, 0.12, 0.4), (x, 6.77, 19.6), "gold"),
-            Ornament(f"SignLeft_{i}", (0.09, 8.54, 0.09), (x - 4.6, 13.18, 19.6), "bronze"),
-            Ornament(f"SignRight_{i}", (0.09, 8.54, 0.09), (x + 4.6, 13.18, 19.6), "bronze"),
+            Ornament(f"GallerySign_{i}", (11, 2, 0.3), (x, 7.83, sz), "enamel"),
+            Ornament(f"SignCrown_{i}", (11.35, 0.12, 0.4), (x, 8.89, sz), "gold"),
+            Ornament(f"SignSill_{i}", (11.35, 0.12, 0.4), (x, 6.77, sz), "gold"),
+            Ornament(f"SignLeft_{i}", (0.09, 8.54, 0.09), (x - 4.6, 13.18, sz), "bronze"),
+            Ornament(f"SignRight_{i}", (0.09, 8.54, 0.09), (x + 4.6, 13.18, sz), "bronze"),
         ])
     if len({p.name for p in parts}) != len(parts):
         raise ValueError("Duplicate hall decoration")
@@ -170,9 +194,10 @@ def sync_hall_decor(parts: list[Ornament]) -> None:
         lines.append(f"\tlocal {key} = Color3.fromRGB{rgb}")
     for part in parts:
         mat = FINISHES[part.finish][1]
-        angles = f", {part.tilt}, {part.roll}" if part.tilt or part.roll or part.ball else ""
-        if part.ball:
-            angles += ", true"
+        if part.tilt or part.roll or part.ball or part.yaw:
+            angles = f", {part.tilt}, {part.roll}, {'true' if part.ball else 'false'}, {part.yaw}"
+        else:
+            angles = ""
         lines.append(f'\tplace("{part.name}", Vector3.new{part.size}, Vector3.new{part.position}, '
                      f'{part.finish}, Enum.Material.{mat}{angles})')
 
@@ -254,10 +279,16 @@ def part_xml(
         flags = '<bool name="CanTouch">false</bool><bool name="CastShadow">false</bool>'
         flags += f'<bool name="CanQuery">{str(collide).lower()}</bool>'
         children = ornament_children(ref, decor)
-        if decor.tilt or decor.roll:
-            a, b = math.radians(decor.tilt), math.radians(decor.roll)
-            ca, sa, cbz, sb = math.cos(a), math.sin(a), math.cos(b), math.sin(b)
-            matrix = ((cbz, -sb, 0), (ca * sb, ca * cbz, -sa), (sa * sb, sa * cbz, ca))
+        if decor.tilt or decor.roll or decor.yaw:
+            a, b, c = math.radians(decor.tilt), math.radians(decor.yaw), math.radians(decor.roll)
+            ca, sa = math.cos(a), math.sin(a)
+            cb, sb = math.cos(b), math.sin(b)
+            cc, sc = math.cos(c), math.sin(c)
+            matrix = (
+                (cb * cc, -cb * sc, sb),
+                (sa * sb * cc + ca * sc, -sa * sb * sc + ca * cc, -sa * cb),
+                (-ca * sb * cc + sa * sc, ca * sb * sc + sa * cc, ca * cb),
+            )
             rotation = "".join(f"<R{i}{j}>{v:.9f}</R{i}{j}>" for i, row in enumerate(matrix) for j, v in enumerate(row))
     shape_tag = f"\n        <token name=\"shape\">{shape}</token>" if shape is not None else ""
     spawn_tags = "\n        <bool name=\"Neutral\">true</bool>\n        <bool name=\"Enabled\">true</bool>" if cls == "SpawnLocation" else ""
@@ -307,12 +338,15 @@ def build_map_xml(ref: RefGen, decorations: list[Ornament]) -> str:
     for v_idx, vx in enumerate((-16, 0, 16), start=1):
         parts.append(part_xml(ref, "Part", f"Vault_{v_idx}", (10, 9, 8), (vx, 6.5, -24), (71, 85, 105), "Metal"))
         parts.append(part_xml(ref, "Part", f"VaultBeacon_{v_idx}", (6, 0.7, 0.5), (vx, 9.7, -19.9), (250, 204, 21), "Neon", False))
-    for g_idx, gx in enumerate((-24, -8, 8, 24), start=1):
-        parts.append(part_xml(ref, "Part", f"GalleryBase_{g_idx}", (12, 0.4, 10), (gx, 0.2, 16), (51, 65, 85), "SmoothPlastic"))
+    for g_idx, (gx, gz) in enumerate((
+        (-24, 16), (-8, 16), (8, 16), (24, 16),
+        (-24, 2), (24, 2), (-24, 29), (24, 29),
+    ), start=1):
+        parts.append(part_xml(ref, "Part", f"GalleryBase_{g_idx}", (12, 0.4, 10), (gx, 0.2, gz), (51, 65, 85), "SmoothPlastic"))
         for p_idx in range(1, 4):
             ox = (p_idx - 2) * 3.5
-            parts.append(part_xml(ref, "Part", f"Pedestal_{g_idx}_{p_idx}", (2.2, 2.4, 2.2), (gx + ox, 1.4, 16), (226, 232, 240), "Marble"))
-            parts.append(part_xml(ref, "Part", f"RelicOrb_{g_idx}_{p_idx}", (1.5, 1.5, 1.5), (gx + ox, 3.4, 16), (148, 163, 184), "Neon", False, 0.75, 0))
+            parts.append(part_xml(ref, "Part", f"Pedestal_{g_idx}_{p_idx}", (2.2, 2.4, 2.2), (gx + ox, 1.4, gz), (226, 232, 240), "Marble"))
+            parts.append(part_xml(ref, "Part", f"RelicOrb_{g_idx}_{p_idx}", (1.5, 1.5, 1.5), (gx + ox, 3.4, gz), (148, 163, 184), "Neon", False, 0.75, 0))
     for part in decorations:
         rgb, material = FINISHES[part.finish]
         parts.append(part_xml(ref, "Part", part.name, part.size, part.position, rgb, material,
@@ -363,7 +397,7 @@ def main() -> None:
   <External>null</External>
   <External>nil</External>
   <Item class="Workspace" referent="{ref1.next()}">
-    <Properties><string name="Name">Workspace</string><float name="Gravity">196.2</float></Properties>
+    <Properties><string name="Name">Workspace</string><float name="Gravity">196.2</float><bool name="StreamingEnabled">false</bool></Properties>
 {map_xml}  </Item>
   <Item class="Lighting" referent="{ref1.next()}">
     <Properties><string name="Name">Lighting</string><float name="Brightness">2.4</float><float name="ClockTime">14.0</float><Color3 name="Ambient"><R>{ar}</R><G>{ag}</G><B>{ab}</B></Color3><Color3 name="OutdoorAmbient"><R>{oar}</R><G>{oag}</G><B>{oab}</B></Color3></Properties>

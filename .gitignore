@@ -2,3 +2,7 @@
 __pycache__/
 *.py[cod]
 .DS_Store
+/.serena/
+/dist/
+/release/ids.test.json
+/release/ids.production.json

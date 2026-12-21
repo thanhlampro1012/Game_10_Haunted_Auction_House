@@ -1,5 +1,7 @@
 --!strict
 local Players = game:GetService("Players")
+local PolicyService = game:GetService("PolicyService")
+local RunService = game:GetService("RunService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
@@ -12,7 +14,7 @@ local SecurityGuard = require(script.Parent:WaitForChild("SecurityGuard"))
 type Item = GameTypes.RelicItem
 type Offer = GameTypes.TradeOffer
 type Session = {
-	id: number, revision: number, active: boolean,
+	id: number, revision: number, active: boolean, committing: boolean?,
 	a: Player, b: Player, left: Offer, right: Offer,
 	expires: number, readyAt: number?, countdown: number?,
 }
@@ -20,6 +22,7 @@ type Session = {
 local TradeService = {}
 local sessions: { [Player]: Session } = {}
 local inviteAfter: { [Player]: number } = {}
+local tradingAllowed: { [Player]: boolean } = {}
 local serial = 0
 local remote: RemoteEvent
 local toast: RemoteEvent
@@ -56,10 +59,43 @@ local function close(s: Session, reason: string, leaving: Player?)
 	end
 end
 
+-- Xu kiếm được và Xu mua dùng chung số dư. Cả hai bên phải có quyền giao dịch.
+function TradeService.loadPolicy(player: Player)
+	tradingAllowed[player] = false
+	if RunService:IsStudio() and player.UserId <= 0 then
+		tradingAllowed[player] = true
+		return
+	end
+	task.defer(function()
+		for attempt = 1, 3 do
+			if tradingAllowed[player] == nil then
+				return
+			end
+			local ok, policy = pcall(function()
+				return PolicyService:GetPolicyInfoForPlayerAsync(player)
+			end)
+			if tradingAllowed[player] == nil then
+				return
+			end
+			if ok and type(policy) == "table" and type(policy.IsPaidItemTradingAllowed) == "boolean" then
+				tradingAllowed[player] = policy.IsPaidItemTradingAllowed
+				return
+			end
+			if attempt < 3 then
+				local retryAt = os.clock() + attempt
+				while tradingAllowed[player] ~= nil and os.clock() < retryAt do
+					RunService.Heartbeat:Wait()
+				end
+			end
+		end
+	end)
+end
+
 function TradeService.removePlayer(player: Player)
+	tradingAllowed[player] = nil
 	inviteAfter[player] = nil
 	local s = sessions[player]
-	if s then
+	if s and not s.committing then
 		close(s, "trade_left", player)
 	end
 end
@@ -90,6 +126,7 @@ local function valid(player: Player, offer: Offer): boolean
 	for _, item in ipairs(offer.items) do
 		local actual = findItem(inventory, item.id)
 		if not actual or actual.nameKey ~= item.nameKey or actual.rarity ~= item.rarity
+			or actual.mutation ~= item.mutation
 			or actual.incomePerSec ~= item.incomePerSec or actual.curseLevel ~= item.curseLevel
 			or actual.purified ~= item.purified or actual.baseValue ~= item.baseValue then
 			return false
@@ -101,6 +138,8 @@ end
 local function check(s: Session, now: number): boolean
 	if not Auction.isTradeOpen() then
 		close(s, "trade_night", nil)
+	elseif not tradingAllowed[s.a] or not tradingAllowed[s.b] then
+		close(s, "trade_policy", nil)
 	elseif now >= s.expires then
 		close(s, "trade_timeout", nil)
 	elseif not valid(s.a, s.left) or not valid(s.b, s.right) then
@@ -131,6 +170,10 @@ local function invite(player: Player, targetId: number, now: number)
 	end
 	if not target or target == player or sessions[target] or not available(target) then
 		notify(player, "trade_busy")
+		return
+	end
+	if not tradingAllowed[player] or not tradingAllowed[target] then
+		notify(player, "trade_policy")
 		return
 	end
 	inviteAfter[player] = now + 5
@@ -191,7 +234,7 @@ local function review(s: Session, mine: Offer, confirm: boolean, now: number)
 		return
 	end
 
-	-- check() vừa xác minh quyền sở hữu và số dư. Không gọi API yield đến khi chốt xong.
+	-- Dựng hai kho trước khi khóa phiên để ghi giao dịch.
 	local a = stage(assert(Auction.tradeInventory(s.a)), left, right)
 	local b = stage(assert(Auction.tradeInventory(s.b)), right, left)
 	if not a or not b then
@@ -209,8 +252,17 @@ local function review(s: Session, mine: Offer, confirm: boolean, now: number)
 	else
 		mine.confirmed = true
 		if left.confirmed and right.confirmed then
+			if Profiles.availableCoins(s.a) < Profiles.get(s.a).coins or Profiles.availableCoins(s.b) < Profiles.get(s.b).coins then
+				close(s, "trade_hold", nil)
+				return
+			end
+			s.committing = true
+			notify(s.a, "trade_saving")
+			notify(s.b, "trade_saving")
 			local committed = Auction.commitTrade(s.a, s.b, a, b, left.coins, right.coins)
-			close(s, if committed then "trade_done" else "trade_invalid", nil)
+			if sessions[s.a] == s and sessions[s.b] == s then
+				close(s, if committed then "trade_done" else "trade_invalid", nil)
+			end
 			return
 		end
 	end
@@ -234,7 +286,7 @@ function TradeService.handle(player: Player, action: unknown, id: unknown, revis
 		end
 		return
 	end
-	if id ~= s.id or not check(s, now) then
+	if s.committing or id ~= s.id or not check(s, now) then
 		return
 	end
 	if action == "cancel" and value == nil then
@@ -298,7 +350,7 @@ function TradeService.step()
 	end
 	nextCheck = now + 0.15
 	for player, s in pairs(sessions) do
-		if player == s.a and check(s, now) and s.readyAt then
+		if player == s.a and not s.committing and check(s, now) and s.readyAt then
 			local remaining = math.max(0, math.ceil(s.readyAt - now))
 			if remaining ~= s.countdown then
 				s.countdown = remaining

@@ -181,7 +181,9 @@ function TradePanel.mount(gui: ScreenGui, toolbar: Frame, remote: RemoteEvent, i
 	local function describe(item: Item): string
 		local quality = if item.rarity == "CURSED" then string.format(t("trade_curse"), math.ceil(item.curseLevel))
 			elseif item.purified then t("relic_purified") elseif item.rarity == "RARE" then t("uv_rare") else t("uv_normal")
-		return string.format(t("trade_item"), t(item.nameKey), string.sub(item.id, 5), quality, item.incomePerSec)
+		local mutPrefix = if item.mutation ~= nil and item.mutation ~= "NONE"
+			then "[" .. t("mut_" .. item.mutation) .. "] " else ""
+		return mutPrefix .. string.format(t("trade_item"), t(item.nameKey), string.sub(item.id, 5), quality, item.incomePerSec)
 	end
 	local function status(offer: Offer): string
 		return t(if offer.confirmed then "trade_confirmed" elseif offer.locked then "trade_locked" else "trade_editing")

@@ -93,6 +93,7 @@ local function setupPlayer(player: Player)
 		end
 		return
 	end
+	TradeService.loadPolicy(player)
 	MonetizationService.preloadPlayerPasses(player)
 	AuctionAndHauntService.onPlayerAdded(player)
 	LeaderboardService.refreshRoom(nil)
@@ -177,6 +178,31 @@ shopRemote.OnServerEvent:Connect(function(player: Player, actionRaw: unknown, ..
 	elseif act == "code" and SecurityGuard.isSafeShortString(argRaw, 24) then
 		local ok, reward = DataProfileService.redeemCode(player, argRaw :: string)
 		toastRemote:FireClient(player, string.format(Localization.t(lang, if ok then "code_paid" else "code_invalid"), reward))
+	elseif act == "weekly" and noArg then
+		local ok, reward = DataProfileService.claimWeeklyQuest(player, MonetizationService.hasGamepass(player, "double_coins"))
+		toastRemote:FireClient(player, string.format(Localization.t(lang, if ok then "weekly_paid" else "weekly_pending"), reward))
+		AuctionAndHauntService.syncPlayer(player)
+	elseif act == "rebirth" and noArg then
+		local message = DataProfileService.previewRebirth(player)
+		if message then
+			toastRemote:FireClient(player, Localization.t(lang, message))
+		end
+		AuctionAndHauntService.syncPlayer(player)
+	elseif act == "rebirth_confirm" and SecurityGuard.isInteger(argRaw) then
+		local ok, key, count = AuctionAndHauntService.handleRebirth(player, argRaw :: number)
+		if ok then
+			toastRemote:FireClient(player, string.format(Localization.t(lang, key), count))
+		else
+			toastRemote:FireClient(player, Localization.t(lang, key))
+		end
+	elseif act == "skin" and SecurityGuard.isSafeShortString(argRaw, 32) then
+		local _, key = DataProfileService.buyOrEquipSkin(player, argRaw :: string)
+		toastRemote:FireClient(player, Localization.t(lang, key))
+		AuctionAndHauntService.syncPlayer(player)
+	elseif act == "museum_pin" and SecurityGuard.isSafeShortString(argRaw, 32) then
+		local _, key = DataProfileService.toggleMuseumTrophy(player, argRaw :: string)
+		toastRemote:FireClient(player, Localization.t(lang, key))
+		AuctionAndHauntService.syncPlayer(player)
 	end
 end)
 

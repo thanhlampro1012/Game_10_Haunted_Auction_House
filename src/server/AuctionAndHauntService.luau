@@ -9,6 +9,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local Localization = require(Shared:WaitForChild("Localization"))
+local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 
 local DataProfileService = require(script.Parent:WaitForChild("DataProfileService"))
 local MapBuilder = require(script.Parent:WaitForChild("MapBuilder"))
@@ -36,6 +37,17 @@ local phaseTimer: number = GameConfig.DAY_PEEK_SEC
 local roundNumber = 1
 local moon = GameConfig.BLOOD_MOON
 local sealSerial = 0
+local winSerial = 0
+local lastAuctionWinner: GameTypes.VaultWinEffect? = nil
+
+local grandGala = false
+local function isGrandGala(): boolean
+	if roundNumber % GameConfig.GRAND_GALA_INTERVAL == 0 then
+		return true
+	end
+	local wday = (math.floor(os.time() / 86400) + 4) % 7
+	return wday == 5 or wday == 6 or wday == 0
+end
 
 local function bloodMoonRound(): boolean
 	return roundNumber % moon.interval == 0
@@ -73,6 +85,7 @@ local participating: { [number]: boolean } = {}
 local bidReactions: { GameTypes.BotReaction }? = nil
 local reactionTime = 0
 local incomeTickAccum = 0.0
+local incomeTick = 0
 local syncTickAccum = 0.0
 local relicSeq = 0
 local lastHauntMsgEn = Localization.t("en", "no_haunts")
@@ -101,9 +114,43 @@ local function broadcastToast(enMsg: string, viMsg: string)
 end
 
 -- Dùng cùng dữ liệu thu nhập cho manh mối UV và cổ vật được trao.
-local catalogByKey: { [string]: { income: number, color: { number } } } = {}
+local catalogByKey: { [string]: { income: number, color: { number }, rarity: string } } = {}
+local cursedCatalog: { { nameKey: string, rarity: string, baseValue: number, income: number, color: { number } } } = {}
+local mythicCatalog: { { nameKey: string, rarity: string, baseValue: number, income: number, color: { number } } } = {}
 for _, item in ipairs(GameConfig.RELIC_CATALOG) do
-	catalogByKey[item.nameKey] = { income = item.income, color = item.color }
+	catalogByKey[item.nameKey] = { income = item.income, color = item.color, rarity = item.rarity }
+	if item.rarity == "CURSED" then
+		table.insert(cursedCatalog, item)
+	end
+	if item.collection == "MYTHIC" then
+		table.insert(mythicCatalog, item)
+	end
+end
+
+local function rollMutation(): GameTypes.RelicMutation
+	local boost = if bloodMoonRound() or grandGala then 2 else 1
+	local muts = GameConfig.MUTATIONS
+	local wNone = muts.NONE.weight
+	local wGilded = muts.GILDED.weight * boost
+	local wSpectral = muts.SPECTRAL.weight * boost
+	local wBlood = muts.BLOODFORGED.weight * boost
+	local total = wNone + wGilded + wSpectral + wBlood
+	local roll = rng:NextNumber() * total
+	if roll < wBlood then
+		return "BLOODFORGED"
+	elseif roll < wBlood + wSpectral then
+		return "SPECTRAL"
+	elseif roll < wBlood + wSpectral + wGilded then
+		return "GILDED"
+	end
+	return "NONE"
+end
+
+local function mutationPrefix(mutation: GameTypes.RelicMutation, lang: Localization.Lang): string
+	if mutation == "NONE" then
+		return ""
+	end
+	return "[" .. Localization.t(lang, "mut_" .. mutation) .. "] "
 end
 
 local function makeUvClue(vault: AuctionVault, level: number, lang: Localization.Lang): string
@@ -124,26 +171,34 @@ local function makeUvClue(vault: AuctionVault, level: number, lang: Localization
 	end
 
 	local rarityKey = if cursed then "uv_cursed" elseif rare then "uv_rare" else "uv_normal"
-	local income = catalogByKey[vault.relicNameKey].income
+	local mult = GameConfig.mutationMult(vault.mutation)
+	local income = math.floor(catalogByKey[vault.relicNameKey].income * mult)
 	local margin = if level == 4 then 2 else 1
-	return string.format(Localization.t(lang, "uv_detail"), Localization.t(lang, rarityKey),
+	return mutationPrefix(vault.mutation, lang) .. string.format(Localization.t(lang, "uv_detail"), Localization.t(lang, rarityKey),
 		math.max(0, income - margin), income + margin, low, low + width)
 end
 
 local function rollNewVaults()
 	vaults = {}
+	grandGala = isGrandGala()
 	for vIdx = 1, 3 do
 		local entry = GameConfig.RELIC_CATALOG[rng:NextInteger(1, #GameConfig.RELIC_CATALOG)]
-		-- Giữ giá gốc 360 của kho gương bắt buộc khi chưa bốc được đồ Ma Ám ở kho 3.
-		local forceMirror = vIdx == 3 and entry.rarity ~= "CURSED"
-		local baseValue = if forceMirror then 360 else entry.baseValue
+		if vIdx == 3 and grandGala and #mythicCatalog > 0 then
+			entry = mythicCatalog[rng:NextInteger(1, #mythicCatalog)]
+		elseif vIdx == 3 and entry.rarity ~= "CURSED" and #cursedCatalog > 0 then
+			entry = cursedCatalog[rng:NextInteger(1, #cursedCatalog)]
+		end
+		local mutation = rollMutation()
+		local mutMult = GameConfig.mutationMult(mutation)
+		local baseValue = math.floor(entry.baseValue * mutMult)
 		local startBid = math.floor(baseValue * 0.45)
 		table.insert(vaults, {
 			vaultIndex = vIdx,
 			labelKey = "vault_" .. tostring(vIdx),
 			uvNoise = rng:NextNumber(),
-			trueRarity = if forceMirror then "CURSED" else entry.rarity :: RelicRarity,
-			relicNameKey = if forceMirror then "relic_mirror" else entry.nameKey,
+			trueRarity = entry.rarity :: RelicRarity,
+			mutation = mutation,
+			relicNameKey = entry.nameKey,
 			baseValue = baseValue,
 			startingBid = startBid,
 			currentBid = startBid,
@@ -200,6 +255,7 @@ local function updateGalleryVisuals()
 					local state = if found.purified then "PURIFIED" else found.rarity
 					orb:SetAttribute("RelicKey", found.nameKey)
 					orb:SetAttribute("RelicState", state)
+					orb:SetAttribute("RelicMutation", found.mutation or "NONE")
 					orb.Transparency = 0.08
 					if state == "CURSED" then
 						orb.Color = Color3.fromRGB(163, 67, 255)
@@ -211,6 +267,7 @@ local function updateGalleryVisuals()
 				else
 					orb:SetAttribute("RelicKey", nil)
 					orb:SetAttribute("RelicState", nil)
+					orb:SetAttribute("RelicMutation", nil)
 					orb.Transparency = 0.85
 					orb.Color = Color3.fromRGB(100, 116, 139)
 				end
@@ -223,22 +280,47 @@ local function computePassiveIncome(player: Player): number
 	local profile = DataProfileService.get(player)
 	local pedestalMult = 1.0 + (profile.upgrades.vip_pedestal or 0) * 0.2
 	local vipMult = if MonetizationService.hasGamepass(player, "vip_collector") then 1.35 else 1.0
+	local prestigeMult = DataProfileService.prestigeMultiplier(player)
 	local total = 0
 	for _, rel in ipairs(playerRelics[player.UserId] or {}) do
 		if not rel.sold then
 			total += rel.incomePerSec
 		end
 	end
-	return math.floor(total * pedestalMult * vipMult)
+	return math.floor(total * pedestalMult * vipMult * prestigeMult)
 end
 
-local function grantRelicToPlayer(player: Player, vault: AuctionVault)
+-- Không thanh lý tự động cổ vật đã thanh tẩy hoặc có đột biến.
+local function replacementIndex(list: { RelicItem }): number?
+	local worst: number? = nil
+	local score = math.huge
+	for idx, item in ipairs(list) do
+		if not item.purified and item.mutation == "NONE" then
+			local value = item.incomePerSec * 100 + item.baseValue
+			if value < score then
+				worst, score = idx, value
+			end
+		end
+	end
+	return worst
+end
+
+local function hasAuctionSpace(player: Player): boolean
+	local list = playerRelics[player.UserId]
+	if list and (#list < GameConfig.MAX_RELICS_PER_PLAYER or replacementIndex(list)) then
+		return true
+	end
+	notify(player, Localization.t("en", "gallery_protected"), Localization.t("vi", "gallery_protected"))
+	return false
+end
+
+local function grantRelicToPlayer(player: Player, vault: AuctionVault, paidBid: number, rebate: number, scanned: boolean)
 	local list = playerRelics[player.UserId]
 	if not list then
 		list = {}
 		playerRelics[player.UserId] = list
 	end
-	-- Nếu đầy 3 bệ, tự thanh lý cổ vật cũ nhất để nhường chỗ
+	-- Nếu đầy 3 bệ, ưu tiên giữ món Thanh Tẩy / Đột biến / Thu nhập cao nhất
 	local occupied: { [number]: boolean } = {}
 	for _, existing in ipairs(list) do
 		if not existing.sold then
@@ -253,12 +335,23 @@ local function grantRelicToPlayer(player: Player, vault: AuctionVault)
 		end
 	end
 	if freeSlot == 0 then
-		local oldest = list[1]
-		if oldest then
-			local sellBonus = math.floor(oldest.baseValue * 0.6)
-			DataProfileService.addCoins(player, sellBonus, MonetizationService.hasGamepass(player, "double_coins"), "QuickSale")
-			freeSlot = oldest.pedestalIndex
-			table.remove(list, 1)
+		local worstIdx = replacementIndex(list)
+		if not worstIdx then
+			return
+		end
+		local dropped = list[worstIdx]
+		if dropped then
+			local sellBonus = math.floor(dropped.baseValue * 0.6)
+			local doublePass = MonetizationService.hasGamepass(player, "double_coins")
+			local credited = if doublePass then sellBonus * 2 else sellBonus
+			DataProfileService.addCoins(player, sellBonus, doublePass, "QuickSale")
+			notify(
+				player,
+				string.format(Localization.t("en", "auto_replaced"), Localization.t("en", dropped.nameKey), credited),
+				string.format(Localization.t("vi", "auto_replaced"), Localization.t("vi", dropped.nameKey), credited)
+			)
+			freeSlot = dropped.pedestalIndex
+			table.remove(list, worstIdx)
 		else
 			freeSlot = 1
 		end
@@ -266,28 +359,45 @@ local function grantRelicToPlayer(player: Player, vault: AuctionVault)
 
 	relicSeq += 1
 	local catalogMatch = catalogByKey[vault.relicNameKey]
+	local mutation = vault.mutation or "NONE"
+	local mutIncome = math.max(1, math.floor(catalogMatch.income * GameConfig.mutationMult(mutation)))
 	local newRelic: RelicItem = {
 		id = "rel_" .. tostring(relicSeq),
 		nameKey = vault.relicNameKey,
 		rarity = vault.trueRarity,
+		mutation = mutation,
 		baseValue = vault.baseValue,
-		incomePerSec = catalogMatch.income,
-		curseLevel = if vault.trueRarity == "CURSED" then 20 else 0,
+		incomePerSec = mutIncome,
+		curseLevel = if vault.trueRarity == "CURSED" then (if scanned then 5 else 20) else 0,
 		pedestalIndex = freeSlot,
 		purified = false,
 		sold = false,
 		colorRgb = catalogMatch.color,
 	}
 	table.insert(list, newRelic)
+	local slot = playerGallerySlot[player.UserId]
+	if slot then
+		winSerial += 1
+		lastAuctionWinner = { serial = winSerial, vaultIndex = vault.vaultIndex, galleryIndex = slot }
+	end
 	DataProfileService.recordAuctionWin(player)
 	DataProfileService.recordRelic(player, newRelic.nameKey, false)
+	DataProfileService.saveGallery(player, list)
 	local vaultEn = Localization.t("en", vault.labelKey)
 	local vaultVi = Localization.t("vi", vault.labelKey)
-	notify(
-		player,
-		string.format(Localization.t("en", "vault_won"), vaultEn, vault.currentBid, Localization.t("en", newRelic.nameKey), freeSlot),
-		string.format(Localization.t("vi", "vault_won"), vaultVi, vault.currentBid, Localization.t("vi", newRelic.nameKey), freeSlot)
-	)
+	if rebate > 0 then
+		notify(
+			player,
+			string.format(Localization.t("en", "vault_won_rebate"), vaultEn, paidBid, rebate, Localization.t("en", newRelic.nameKey), freeSlot),
+			string.format(Localization.t("vi", "vault_won_rebate"), vaultVi, paidBid, rebate, Localization.t("vi", newRelic.nameKey), freeSlot)
+		)
+	else
+		notify(
+			player,
+			string.format(Localization.t("en", "vault_won"), vaultEn, paidBid, Localization.t("en", newRelic.nameKey), freeSlot),
+			string.format(Localization.t("vi", "vault_won"), vaultVi, paidBid, Localization.t("vi", newRelic.nameKey), freeSlot)
+		)
+	end
 	updateGalleryVisuals()
 end
 
@@ -300,8 +410,18 @@ local function resolveCurrentVaultWinner()
 		local winner = Players:GetPlayerByUserId(v.highestBidderId)
 		if winner and DataProfileService.isReady(winner) then
 			DataProfileService.releaseBid(winner.UserId)
-			if DataProfileService.spendCoins(winner, v.currentBid, "Auction") then
-				grantRelicToPlayer(winner, v)
+			if not hasAuctionSpace(winner) then
+				return
+			end
+			local scanned = v.peekedBy[winner.UserId] == true
+			local rebate = 0
+			if scanned then
+				local uvLvl = DataProfileService.get(winner).upgrades.uv_lens or 0
+				rebate = math.floor(v.currentBid * GameConfig.uvRebateRatio(uvLvl))
+			end
+			local finalCost = math.max(1, v.currentBid - rebate)
+			if DataProfileService.spendCoins(winner, finalCost, "Auction") then
+				grantRelicToPlayer(winner, v, finalCost, rebate, scanned)
 			else
 				notify(winner, Localization.t("en", "bid_settle_failed"), Localization.t("vi", "bid_settle_failed"))
 			end
@@ -337,13 +457,23 @@ local function buildGallerySummaries(): { GallerySummary }
 			passiveIncome = computePassiveIncome(plr),
 			relicCount = #list,
 			hauntedCount = haunted,
+			rebirths = DataProfileService.get(plr).rebirths,
 		})
 	end
 	return summaries
 end
 
+local function lotDescription(v: AuctionVault, lang: Localization.Lang): string
+	local rarity = if v.trueRarity == "CURSED" then "uv_cursed" elseif v.trueRarity == "RARE" then "uv_rare" else "uv_normal"
+	local income = math.max(1, math.floor(catalogByKey[v.relicNameKey].income * GameConfig.mutationMult(v.mutation)))
+	return mutationPrefix(v.mutation, lang) .. string.format(Localization.t(lang, "bid_item"), Localization.t(lang, v.relicNameKey),
+		Localization.t(lang, rarity), income)
+end
+
 local function buildSanitizedVaultsForPlayer(player: Player, autoUv: boolean, level: number): { GameTypes.VaultSnapshot }
 	local out: { GameTypes.VaultSnapshot } = {}
+	local products = MonetizationConfig.DEV_PRODUCTS
+	local sellsCoins = products.coin_pack_s.assetId > 0 or products.coin_pack_l.assetId > 0
 	local lockedKey = if phase == "PEEK" then "uv_locked" else "uv_missed"
 	for _, v in ipairs(vaults) do
 		-- Áp dụng ngay ở lần sync đầu pha, kể cả khi cache GamePass vừa tải xong.
@@ -352,21 +482,25 @@ local function buildSanitizedVaultsForPlayer(player: Player, autoUv: boolean, le
 		end
 		local scanned = v.peekedBy[player.UserId] == true
 		local revealed = scanned or phase == "SETTLEMENT"
+		-- Kho đã được chốt từ đầu vòng. Cho xem đúng món trước khi dùng Xu có thể mua bằng Robux.
+		local showLot = sellsCoins and phase == "BIDDING" and v.vaultIndex == activeVaultIndex
 		table.insert(out, {
 			vaultIndex = v.vaultIndex,
 			labelKey = v.labelKey,
 			scanned = scanned,
-			clueTextEn = if revealed then makeUvClue(v, level, "en") else Localization.t("en", lockedKey),
-			clueTextVi = if revealed then makeUvClue(v, level, "vi") else Localization.t("vi", lockedKey),
+			clueTextEn = if showLot then lotDescription(v, "en") elseif revealed then makeUvClue(v, level, "en") else Localization.t("en", lockedKey),
+			clueTextVi = if showLot then lotDescription(v, "vi") elseif revealed then makeUvClue(v, level, "vi") else Localization.t("vi", lockedKey),
 			currentBid = v.currentBid,
 			highestBidderId = v.highestBidderId,
 			highestBidderName = v.highestBidderName,
+			leaderIsBot = v.leaderIsBot,
+			mutation = if revealed or showLot then v.mutation else nil,
 		} :: GameTypes.VaultSnapshot)
 	end
 	return out
 end
 
-local function syncPlayerState(player: Player, sealEffect: GameTypes.SealEffect?)
+local function syncPlayerState(player: Player, sealEffect: GameTypes.SealEffect?, summaries: { GallerySummary }?)
 	if not remotesRef or not DataProfileService.isReady(player) then
 		return
 	end
@@ -382,11 +516,13 @@ local function syncPlayerState(player: Player, sealEffect: GameTypes.SealEffect?
 		phaseTimer = math.max(0, math.ceil(phaseTimer)),
 		roundNumber = roundNumber,
 		isBloodMoon = isBloodMoon(),
+		isGrandGala = grandGala,
 		sealEffect = sealEffect,
+		lastAuctionWinner = lastAuctionWinner,
 		activeVaultIndex = activeVaultIndex,
 		bidReactions = if phase == "BIDDING" then bidReactions else nil,
 		vaults = visibleVaults,
-		galleries = buildGallerySummaries(),
+		galleries = summaries or buildGallerySummaries(),
 		playerData = {
 			onboardingStep = prof.onboardingStep,
 			codexUnlocked = prof.codexUnlocked,
@@ -406,6 +542,20 @@ local function syncPlayerState(player: Player, sealEffect: GameTypes.SealEffect?
 			dailyQuestProgress = prof.dailyQuestProgress,
 			dailyQuestGoal = GameConfig.DAILY_QUEST_GOAL,
 			dailyQuestClaimed = prof.dailyQuestClaimed,
+			weeklyQuestProgress = prof.weeklyQuestProgress,
+			weeklyQuestGoal = GameConfig.WEEKLY_QUEST_GOAL,
+			weeklyQuestClaimed = prof.weeklyQuestClaimed,
+			seasonWeek = prof.seasonWeek,
+			seasonHoursLeft = math.ceil((604800 - os.time() % 604800) / 3600),
+			seasonPurified = prof.seasonPurified,
+			rebirths = prof.rebirths,
+			rebirthCost = GameConfig.rebirthCost(prof.rebirths),
+			rebirthQuote = DataProfileService.rebirthQuote(player),
+			prestigeMult = DataProfileService.prestigeMultiplier(player),
+			museumTrophies = prof.museumTrophies,
+			museumBonusPct = #prof.museumTrophies * math.floor(GameConfig.MUSEUM_BONUS_PER_TROPHY * 100),
+			unlockedSkins = prof.unlockedSkins,
+			equippedSkin = prof.equippedSkin,
 			vipPass = MonetizationService.hasGamepass(player, "vip_collector"),
 			doubleCoins = MonetizationService.hasGamepass(player, "double_coins"),
 			autoUvPass = autoUv,
@@ -416,10 +566,14 @@ local function syncPlayerState(player: Player, sealEffect: GameTypes.SealEffect?
 	remotesRef.stateSync:FireClient(player, payload)
 end
 
+AuctionAndHauntService.syncPlayer = syncPlayerState
+
 local function syncAllPlayers(sealEffect: GameTypes.SealEffect?)
+	local summaries = buildGallerySummaries()
 	for _, plr in ipairs(Players:GetPlayers()) do
-		syncPlayerState(plr, sealEffect)
+		syncPlayerState(plr, sealEffect, summaries)
 	end
+	lastAuctionWinner = nil
 end
 
 function AuctionAndHauntService.isTradeOpen(): boolean
@@ -430,20 +584,44 @@ function AuctionAndHauntService.tradeInventory(player: Player): { RelicItem }?
 	return playerRelics[player.UserId]
 end
 
--- Hai danh sách đã được dựng riêng. Không yield giữa thay đổi kho và số dư.
+-- Chỉ cập nhật vật phẩm hiển thị sau quyết định chung của hai profile.
 function AuctionAndHauntService.commitTrade(
 	a: Player, b: Player, itemsA: { RelicItem }, itemsB: { RelicItem }, giveA: number, giveB: number
 ): boolean
-	if not AuctionAndHauntService.isTradeOpen() or not DataProfileService.commitTradeBalances(a, b, giveA, giveB) then
+	if not DataProfileService.isReady(a) or not DataProfileService.isReady(b) then
 		return false
 	end
-	playerRelics[a.UserId], playerRelics[b.UserId] = itemsA, itemsB
-	for _, item in ipairs(itemsA) do
-		DataProfileService.recordRelic(a, item.nameKey, item.purified)
+	local started = incomeTick
+	local incomeA, incomeB = computePassiveIncome(a), computePassiveIncome(b)
+	-- Heartbeat bỏ qua hai profile đang khóa. Bù đúng số nhịp theo Gallery trước khi đổi.
+	local function restoreIncome()
+		local missed = incomeTick - started
+		if missed > 0 and DataProfileService.isReady(a) then
+			DataProfileService.addCoins(a, incomeA * missed, false, "Passive")
+		end
+		if missed > 0 and DataProfileService.isReady(b) then
+			DataProfileService.addCoins(b, incomeB * missed, false, "Passive")
+		end
 	end
-	for _, item in ipairs(itemsB) do
-		DataProfileService.recordRelic(b, item.nameKey, item.purified)
+	if not AuctionAndHauntService.isTradeOpen() or not DataProfileService.commitTradeBalances(a, b, giveA, giveB, {
+		itemsA = itemsA, itemsB = itemsB, allowed = AuctionAndHauntService.isTradeOpen,
+	}) then
+		restoreIncome()
+		return false
 	end
+	restoreIncome()
+	local function deliver(player: Player, items: { RelicItem })
+		if not DataProfileService.isReady(player) then
+			return
+		end
+		playerRelics[player.UserId] = items
+		for _, item in ipairs(items) do
+			DataProfileService.recordRelic(player, item.nameKey, item.purified)
+		end
+		DataProfileService.saveGallery(player, items)
+	end
+	deliver(a, itemsA)
+	deliver(b, itemsB)
 	updateGalleryVisuals()
 	syncAllPlayers()
 	return true
@@ -464,21 +642,46 @@ function AuctionAndHauntService.onPlayerAdded(player: Player)
 	playerRelics[player.UserId] = {}
 	playerSanity[player.UserId] = GameConfig.STARTING_SANITY
 	assignGallerySlot(player.UserId)
-	-- Tặng sẵn 1 cổ vật Ma Ám nhập môn để người chơi trải nghiệm ngay pha đêm đầu tiên
-	relicSeq += 1
-	table.insert(playerRelics[player.UserId], {
-		id = "rel_" .. tostring(relicSeq),
-		nameKey = "relic_doll",
-		rarity = "CURSED",
-		baseValue = 280,
-		incomePerSec = 10,
-		curseLevel = 15,
-		pedestalIndex = 1,
-		purified = false,
-		sold = false,
-		colorRgb = { 226, 232, 240 },
-	} :: RelicItem)
-	DataProfileService.recordRelic(player, "relic_doll", false)
+	local prof = DataProfileService.get(player)
+	if #prof.savedGallery > 0 then
+		for _, saved in ipairs(prof.savedGallery) do
+			local match = catalogByKey[saved.nameKey]
+			if match then
+				relicSeq += 1
+				table.insert(playerRelics[player.UserId], {
+					id = "rel_" .. tostring(relicSeq),
+					nameKey = saved.nameKey,
+					rarity = saved.rarity,
+					mutation = saved.mutation or "NONE",
+					baseValue = saved.baseValue,
+					incomePerSec = saved.incomePerSec,
+					curseLevel = if saved.rarity == "CURSED" and not saved.purified then saved.curseLevel else 0,
+					pedestalIndex = saved.pedestalIndex,
+					purified = saved.purified,
+					sold = false,
+					colorRgb = match.color,
+				} :: RelicItem)
+			end
+		end
+	elseif not prof.starterRelicGranted then
+		prof.starterRelicGranted = true
+		relicSeq += 1
+		table.insert(playerRelics[player.UserId], {
+			id = "rel_" .. tostring(relicSeq),
+			nameKey = "relic_doll",
+			rarity = "CURSED",
+			mutation = "NONE",
+			baseValue = 280,
+			incomePerSec = 10,
+			curseLevel = 15,
+			pedestalIndex = 1,
+			purified = false,
+			sold = false,
+			colorRgb = { 226, 232, 240 },
+		} :: RelicItem)
+		DataProfileService.recordRelic(player, "relic_doll", false)
+		DataProfileService.saveGallery(player, playerRelics[player.UserId])
+	end
 	updateGalleryVisuals()
 	syncPlayerState(player)
 end
@@ -492,6 +695,8 @@ function AuctionAndHauntService.onPlayerRemoving(userId: number)
 			vault.highestBidderName = "-"
 			if phase == "BIDDING" and index == activeVaultIndex then
 				vault.currentBid = vault.startingBid
+				participating = {}
+				botBidCooldown = 1.2
 			end
 		end
 	end
@@ -535,11 +740,19 @@ function AuctionAndHauntService.handlePeekVault(player: Player, vaultIndex: numb
 end
 
 local function isIntroAuction(): boolean
-	-- Mọi người cùng đấu một lô, kể cả người vừa vào server đang chạy.
-	for _, lastRound in pairs(introThrough) do
-		if roundNumber <= lastRound then
-			return true
+	-- Chỉ giảm độ khó khi toàn bộ người chơi sẵn sàng trong phòng đều đang ở vòng nhập môn.
+	local readyCount = 0
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if DataProfileService.isReady(plr) then
+			readyCount += 1
+			local lastRound = introThrough[plr.UserId]
+			if not lastRound or roundNumber > lastRound then
+				return false
+			end
 		end
+	end
+	if readyCount > 0 then
+		return true
 	end
 	return roundNumber <= GameConfig.AI_INTRO.rounds
 end
@@ -618,11 +831,18 @@ function AuctionAndHauntService.handlePlaceBid(player: Player, vaultIndex: numbe
 		notify(player, Localization.t("en", "bid_closed"), Localization.t("vi", "bid_closed"))
 		return
 	end
-	if vaultIndex ~= activeVaultIndex then
+	if DataProfileService.isPurifying(player) or vaultIndex ~= activeVaultIndex then
 		return
 	end
 	local v = vaults[vaultIndex]
 	if not v then
+		return
+	end
+	if not v.leaderIsBot and v.highestBidderId == player.UserId then
+		notify(player, Localization.t("en", "bid_self"), Localization.t("vi", "bid_self"))
+		return
+	end
+	if not hasAuctionSpace(player) then
 		return
 	end
 	local targetBid = v.currentBid + step
@@ -691,15 +911,18 @@ function AuctionAndHauntService.handleNightAction(player: Player, actionKind: st
 		-- Chỉ gói StateSync xác nhận lần phong ấn này mới chứa tọa độ bệ.
 		local slot = playerGallerySlot[player.UserId]
 		sealSerial += 1
+		DataProfileService.saveGallery(player, list)
 		syncAllPlayers(if slot then {
 			serial = sealSerial,
 			galleryIndex = slot,
 			pedestalIndex = rel.pedestalIndex,
+			skinId = DataProfileService.get(player).equippedSkin,
 		} else nil)
 	elseif actionKind == "dump" then
 		local credited = GameConfig.quickSaleValue(rel.baseValue, doublePass)
 		rel.sold = true
 		table.remove(list, targetIdx)
+		DataProfileService.saveGallery(player, list)
 		DataProfileService.addCoins(player, credited, false, "QuickSale")
 		notify(player,
 			string.format(Localization.t("en", "dump_paid"), Localization.t("en", rel.nameKey), credited),
@@ -711,7 +934,7 @@ function AuctionAndHauntService.handleNightAction(player: Player, actionKind: st
 end
 
 -- Chốt danh sách trước khi ghi receipt. Chỉ đổi vật phẩm sau khi ghi thành công.
-function AuctionAndHauntService.preparePurify(player: Player): (number, () -> (), { string })
+function AuctionAndHauntService.preparePurify(player: Player): (number, () -> (), { string }, { GameTypes.SavedRelic })
 	local targets: { RelicItem } = {}
 	local keys: { string } = {}
 	for _, rel in ipairs(playerRelics[player.UserId] or {}) do
@@ -720,16 +943,31 @@ function AuctionAndHauntService.preparePurify(player: Player): (number, () -> ()
 			table.insert(keys, rel.nameKey)
 		end
 	end
+	local mult = if isBloodMoon() then moon.incomeMult else GameConfig.PURIFY_INCOME_MULT
 	return #targets, function()
 		for _, rel in ipairs(targets) do
 			rel.purified = true
 			rel.rarity = "PURIFIED"
 			rel.curseLevel = 0
-			rel.incomePerSec = math.floor(rel.incomePerSec * GameConfig.PURIFY_INCOME_MULT)
+			rel.incomePerSec = math.floor(rel.incomePerSec * mult)
 		end
+		DataProfileService.saveGallery(player, playerRelics[player.UserId] or {})
 		updateGalleryVisuals()
 		syncPlayerState(player)
-	end, keys
+	end, keys, DataProfileService.gallerySnapshot(playerRelics[player.UserId] or {}, mult)
+end
+
+function AuctionAndHauntService.handleRebirth(player: Player, quote: number): (boolean, string, number)
+	if DataProfileService.isPurifying(player) then
+		return false, "rebirth_funds", 0
+	end
+	local ok, key, count = DataProfileService.performRebirth(player, quote)
+	if ok then
+		playerRelics[player.UserId] = {}
+		updateGalleryVisuals()
+		syncAllPlayers()
+	end
+	return ok, key, count
 end
 
 function AuctionAndHauntService.purifyAllPlayerRelics(player: Player): number
@@ -824,10 +1062,11 @@ local function stepNightHaunts(dt: number)
 	end
 	for _, plr in ipairs(Players:GetPlayers()) do
 		local list = playerRelics[plr.UserId]
-		if not list or DataProfileService.isPurifying(plr) then
+		if not list or not DataProfileService.isReady(plr) or DataProfileService.isPurifying(plr) then
 			continue
 		end
-		local shieldLvl = DataProfileService.get(plr).upgrades.sanity_shield or 0
+		local profile = DataProfileService.get(plr)
+		local shieldLvl = profile.upgrades.sanity_shield or 0
 		local rateMult = math.max(0.45, 1.0 - shieldLvl * 0.1) * (if isBloodMoon() then moon.curseRateMult else 1)
 		for _, rel in ipairs(list) do
 			if rel.rarity == "CURSED" and not rel.purified and not rel.sold then
@@ -849,6 +1088,7 @@ local function stepNightHaunts(dt: number)
 						end
 						if worstIdx > 0 then
 							table.remove(list, worstIdx)
+							DataProfileService.saveGallery(plr, list)
 						end
 						playerSanity[plr.UserId] = 50
 						lastHauntMsgEn = string.format(Localization.t("en", "sanity_news"), plr.DisplayName)
@@ -862,6 +1102,7 @@ local function stepNightHaunts(dt: number)
 						notify(plr, Localization.t("en", "curse_peak"), Localization.t("vi", "curse_peak"))
 					end
 				end
+				DataProfileService.updateCurse(plr.UserId, rel.pedestalIndex, rel.curseLevel)
 			end
 		end
 	end
@@ -946,8 +1187,14 @@ local function advancePhase()
 		phase = "PEEK"
 		phaseTimer = GameConfig.DAY_PEEK_SEC
 		rollNewVaults()
-		lastHauntMsgEn = Localization.t("en", "new_vaults")
-		lastHauntMsgVi = Localization.t("vi", "new_vaults")
+		if grandGala then
+			lastHauntMsgEn = Localization.t("en", "grand_gala_open")
+			lastHauntMsgVi = Localization.t("vi", "grand_gala_open")
+			broadcastToast(lastHauntMsgEn, lastHauntMsgVi)
+		else
+			lastHauntMsgEn = Localization.t("en", "new_vaults")
+			lastHauntMsgVi = Localization.t("vi", "new_vaults")
+		end
 	end
 	syncAllPlayers()
 end
@@ -966,6 +1213,7 @@ function AuctionAndHauntService.heartbeat(dt: number)
 	incomeTickAccum += dt
 	if incomeTickAccum >= 1.0 then
 		incomeTickAccum -= 1.0
+		incomeTick += 1
 		for _, plr in ipairs(Players:GetPlayers()) do
 			if not DataProfileService.isReady(plr) then
 				continue

@@ -3,6 +3,7 @@
 -- Giao diện PC & Mobile (<= 392px), chống mất click khi StateSync cập nhật, Shop song ngữ đầy đủ
 
 local Players = game:GetService("Players")
+local MarketplaceService = game:GetService("MarketplaceService")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local GuiService = game:GetService("GuiService")
 local UserInputService = game:GetService("UserInputService")
@@ -20,6 +21,8 @@ local EffectsAndAudioController = require(script.Parent:WaitForChild("EffectsAnd
 local TradePanel = require(script.Parent:WaitForChild("TradePanel"))
 local OnboardingGuide = require(script.Parent:WaitForChild("OnboardingGuide"))
 local CodexPanel = require(script.Parent:WaitForChild("CodexPanel"))
+local RelicModelBuilder = require(script.Parent:WaitForChild("RelicModelBuilder"))
+local WorldAnimator = require(script.Parent:WaitForChild("WorldAnimator"))
 
 type StatePayload = GameTypes.StatePayload
 type Lang = Localization.Lang
@@ -365,26 +368,33 @@ function HudController.init(remotes: ClientRemotes)
 	makeCorner(shopModal, 14)
 	makeStroke(shopModal, Color3.fromRGB(245, 158, 11), 2)
 	local smax = Instance.new("UISizeConstraint")
-	smax.MaxSize = Vector2.new(440, 378)
+	smax.MaxSize = Vector2.new(470, 560)
 	smax.Parent = shopModal
 
 	local selectedTab = "shop"
 	local selectedColor = Color3.fromRGB(103, 69, 177)
 	local idleColor = Color3.fromRGB(51, 65, 85)
 	local tabs: { [string]: TextButton } = {
-		shop = makeBtn(shopModal, "ShopTab", Localization.t(lang, "btn_shop"), UDim2.new(0.25, -7, 0, 36), UDim2.fromOffset(6, 4), selectedColor),
-		codex = makeBtn(shopModal, "CodexTab", Localization.t(lang, "tab_codex"), UDim2.new(0.22, -4, 0, 36), UDim2.new(0.25, 3, 0, 4), idleColor),
-		achievements = makeBtn(shopModal, "AchievementsTab", Localization.t(lang, "tab_achievements"), UDim2.new(0.33, -4, 0, 36), UDim2.new(0.47, 3, 0, 4), idleColor),
+		shop = makeBtn(shopModal, "ShopTab", Localization.t(lang, "btn_shop"), UDim2.new(0.25, -7, 0, 44), UDim2.fromOffset(6, 4), selectedColor),
+		codex = makeBtn(shopModal, "CodexTab", Localization.t(lang, "tab_codex"), UDim2.new(0.22, -4, 0, 44), UDim2.new(0.25, 3, 0, 4), idleColor),
+		achievements = makeBtn(shopModal, "AchievementsTab", Localization.t(lang, "tab_achievements"), UDim2.new(0.33, -4, 0, 44), UDim2.new(0.47, 3, 0, 4), idleColor),
 	}
-	local btnCloseShop = makeBtn(shopModal, "CloseShop", Localization.t(lang, "btn_close"), UDim2.new(0.2, -9, 0, 36), UDim2.new(0.8, 3, 0, 4), Color3.fromRGB(185, 28, 28))
+	local btnCloseShop = makeBtn(shopModal, "CloseShop", Localization.t(lang, "btn_close"), UDim2.new(0.2, -9, 0, 44), UDim2.new(0.8, 3, 0, 4), Color3.fromRGB(185, 28, 28))
 	btnCloseShop.MouseButton1Click:Connect(function()
 		shopModal.Visible = false
 	end)
 
-	local shopMotion = makeBtn(shopModal, "ShopReduceMotion", "", UDim2.new(1, -24, 0, 44), UDim2.fromOffset(12, 44), Color3.fromRGB(67, 56, 202))
+	local shopMotion = makeBtn(shopModal, "ShopReduceMotion", "", UDim2.new(0.58, -14, 0, 44), UDim2.fromOffset(12, 52), Color3.fromRGB(67, 56, 202))
+	local shopBgm = makeBtn(shopModal, "ShopBgm", "", UDim2.new(0.42, -14, 0, 44), UDim2.new(0.58, 2, 0, 52), Color3.fromRGB(15, 118, 110))
+	shopBgm.MouseButton1Click:Connect(function()
+		local nextBgm = not EffectsAndAudioController.isBgmEnabled()
+		EffectsAndAudioController.setBgmEnabled(nextBgm)
+		shopBgm.Text = Localization.t(lang, if nextBgm then "bgm_on" else "bgm_off")
+	end)
+	shopBgm.Text = Localization.t(lang, if EffectsAndAudioController.isBgmEnabled() then "bgm_on" else "bgm_off")
 	local upgScroll = Instance.new("ScrollingFrame")
-	upgScroll.Size = UDim2.new(1, -24, 1, -186)
-	upgScroll.Position = UDim2.new(0, 12, 0, 94)
+	upgScroll.Size = UDim2.new(1, -24, 1, -214)
+	upgScroll.Position = UDim2.new(0, 12, 0, 102)
 	upgScroll.BackgroundTransparency = 1
 	upgScroll.CanvasSize = UDim2.fromOffset(0, 0)
 	upgScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -396,13 +406,28 @@ function HudController.init(remotes: ClientRemotes)
 
 	local upgButtons: { [string]: { btn: TextButton, nameKey: string, baseCost: number, stepCost: number, maxLevel: number } } = {}
 	for _, upg in ipairs(GameConfig.F2P_UPGRADES) do
-		local ub = makeBtn(upgScroll, "Upg_" .. upg.id, Localization.t(lang, upg.nameKey), UDim2.new(1, -8, 0, 34), UDim2.new(0, 0, 0, 0), Color3.fromRGB(30, 41, 59))
+		local ub = makeBtn(upgScroll, "Upg_" .. upg.id, Localization.t(lang, upg.nameKey), UDim2.new(1, -8, 0, 44), UDim2.new(0, 0, 0, 0), Color3.fromRGB(30, 41, 59))
 		local upgIdCopy = upg.id
 		ub.MouseButton1Click:Connect(function()
 			remotes.shopAction:FireServer("upgrade", upgIdCopy)
 			EffectsAndAudioController.playClick()
 		end)
 		upgButtons[upg.id] = { btn = ub, nameKey = upg.nameKey, baseCost = upg.baseCost, stepCost = upg.stepCost, maxLevel = upg.maxLevel }
+	end
+	-- Giá có thể khác theo người chơi. Chỉ tải một lần cho mỗi nút, ngoài StateSync.
+	local prices: { [number]: number } = {}
+	local function loadPrice(spec: ShopItem, infoType: Enum.InfoType)
+		if spec.assetId <= 0 then
+			return
+		end
+		task.defer(function()
+			local ok, info = pcall(function()
+				return MarketplaceService:GetProductInfoAsync(spec.assetId, infoType)
+			end)
+			if ok and type(info) == "table" and type(info.PriceInRobux) == "number" and info.PriceInRobux > 0 then
+				prices[spec.assetId] = info.PriceInRobux
+			end
+		end)
 	end
 	local function updateOffer(button: TextButton, spec: ShopItem, key: string, disabledKey: string?)
 		local name = if lang == "vi" then spec.nameVi else spec.nameEn
@@ -413,13 +438,16 @@ function HudController.init(remotes: ClientRemotes)
 		button.AutoButtonColor = button.Active
 		button.BackgroundColor3 = if disabledKey then Color3.fromRGB(71, 85, 105)
 			elseif key == "shop_pass" then Color3.fromRGB(180, 83, 9) else Color3.fromRGB(14, 116, 144)
+		local price = prices[spec.assetId]
 		button.Text = if disabledKey then string.format(Localization.t(lang, disabledKey), name)
-			else string.format(Localization.t(lang, key), name, spec.priceRobux)
+			elseif price then string.format(Localization.t(lang, key), name, price)
+			else string.format(Localization.t(lang, "shop_view_price"), name)
 	end
 	local products: { [TextButton]: ShopItem } = {}
 	local passButtons: { [string]: { btn: TextButton, spec: ShopItem } } = {}
 	for passKey, passSpec in pairs(MonetizationConfig.GAMEPASSES :: { [string]: ShopItem }) do
-		local pb = makeBtn(upgScroll, "Pass_" .. passKey, "", UDim2.new(1, -8, 0, 34), UDim2.new(0, 0, 0, 0), Color3.fromRGB(180, 83, 9))
+		local pb = makeBtn(upgScroll, "Pass_" .. passKey, "", UDim2.new(1, -8, 0, 44), UDim2.new(0, 0, 0, 0), Color3.fromRGB(180, 83, 9))
+		loadPrice(passSpec, Enum.InfoType.GamePass)
 		updateOffer(pb, passSpec, "shop_pass", nil)
 		pb.MouseButton1Click:Connect(function()
 			if pb.Active then
@@ -429,8 +457,9 @@ function HudController.init(remotes: ClientRemotes)
 		passButtons[passKey] = { btn = pb, spec = passSpec }
 	end
 	for prodKey, prodSpec in pairs(MonetizationConfig.DEV_PRODUCTS :: { [string]: ShopItem }) do
-		local db = makeBtn(upgScroll, "Prod_" .. prodKey, "", UDim2.new(1, -8, 0, 34), UDim2.new(0, 0, 0, 0), Color3.fromRGB(14, 116, 144))
+		local db = makeBtn(upgScroll, "Prod_" .. prodKey, "", UDim2.new(1, -8, 0, 44), UDim2.new(0, 0, 0, 0), Color3.fromRGB(14, 116, 144))
 		products[db] = prodSpec
+		loadPrice(prodSpec, Enum.InfoType.Product)
 		updateOffer(db, prodSpec, "shop_product", if prodKey == "instant_purify" then "shop_no_curse" else nil)
 		db.MouseButton1Click:Connect(function()
 			if db.Active then
@@ -439,9 +468,76 @@ function HudController.init(remotes: ClientRemotes)
 		end)
 	end
 
+	-- Mốc giữ chân dài hạn & Coin Sinks F2P (Weekly Quest, Rebirth, Beam Skins)
+	local btnWeekly = makeBtn(upgScroll, "WeeklyBtn", "", UDim2.new(1, -8, 0, 44), UDim2.new(0, 0, 0, 0), Color3.fromRGB(79, 70, 229))
+	btnWeekly.MouseButton1Click:Connect(function()
+		if btnWeekly.Active then
+			remotes.shopAction:FireServer("weekly")
+		end
+	end)
+	local rebirthInfo = Instance.new("TextLabel")
+	rebirthInfo.Name = "RebirthInfo"
+	rebirthInfo.Size = UDim2.new(1, -8, 0, 22)
+	rebirthInfo.BackgroundTransparency = 1
+	rebirthInfo.TextColor3 = Color3.fromRGB(253, 224, 71)
+	rebirthInfo.Font = Enum.Font.GothamBold
+	rebirthInfo.TextScaled = true
+	addTextLimit(rebirthInfo, 9, 13)
+	rebirthInfo.Parent = upgScroll
+	local btnRebirth = makeBtn(upgScroll, "RebirthBtn", "", UDim2.new(1, -8, 0, 44), UDim2.new(), Color3.fromRGB(153, 27, 27))
+	local review = Instance.new("Frame")
+	review.Name = "RebirthReview"
+	review.Size = UDim2.fromScale(1, 1)
+	review.BackgroundColor3 = Color3.fromRGB(24, 19, 38)
+	review.ZIndex = 15
+	review.Active = true
+	review.Visible = false
+	review.Parent = shopModal
+	makeCorner(review, 14)
+	local warning = Instance.new("TextLabel")
+	warning.Size = UDim2.new(1, -36, 1, -92)
+	warning.Position = UDim2.fromOffset(18, 16)
+	warning.ZIndex = 16
+	warning.BackgroundTransparency = 1
+	warning.TextColor3 = Color3.fromRGB(255, 226, 170)
+	warning.Font = Enum.Font.GothamBold
+	warning.TextScaled, warning.TextWrapped = true, true
+	addTextLimit(warning, 11, 17)
+	warning.Parent = review
+	local cancel = makeBtn(review, "KeepGallery", "", UDim2.new(0.5, -18, 0, 48), UDim2.new(0, 12, 1, -64), Color3.fromRGB(30, 99, 94))
+	local confirm = makeBtn(review, "ConfirmRebirth", "", UDim2.new(0.5, -18, 0, 48), UDim2.new(0.5, 6, 1, -64), Color3.fromRGB(166, 33, 47))
+	cancel.ZIndex, confirm.ZIndex = 16, 16
+	local reviewedId: number? = nil
+	local function dismissReview()
+		review.Visible = false
+	end
+	shopModal:GetPropertyChangedSignal("Visible"):Connect(dismissReview)
+	cancel.Activated:Connect(dismissReview)
+	confirm.Activated:Connect(function()
+		if review.Visible and reviewedId then
+			dismissReview()
+			remotes.shopAction:FireServer("rebirth_confirm", reviewedId)
+		end
+	end)
+	btnRebirth.Activated:Connect(function()
+		if btnRebirth.Active and not review.Visible then
+			remotes.shopAction:FireServer("rebirth")
+		end
+	end)
+	local skinButtons: { [string]: { btn: TextButton, spec: { id: string, nameKey: string, cost: number } } } = {}
+	for _, sSpec in ipairs(GameConfig.BEAM_SKINS) do
+		local sb = makeBtn(upgScroll, "Skin_" .. sSpec.id, "", UDim2.new(1, -8, 0, 44), UDim2.new(0, 0, 0, 0), Color3.fromRGB(51, 65, 85))
+		local skinIdCopy = sSpec.id
+		sb.MouseButton1Click:Connect(function()
+			remotes.shopAction:FireServer("skin", skinIdCopy)
+			EffectsAndAudioController.playClick()
+		end)
+		skinButtons[sSpec.id] = { btn = sb, spec = sSpec }
+	end
+
 	local codeBox = Instance.new("TextBox")
-	codeBox.Size = UDim2.new(0.62, -12, 0, 32)
-	codeBox.Position = UDim2.new(0, 12, 1, -84)
+	codeBox.Size = UDim2.new(0.62, -12, 0, 44)
+	codeBox.Position = UDim2.new(0, 12, 1, -104)
 	codeBox.BackgroundColor3 = Color3.fromRGB(30, 41, 59)
 	codeBox.TextColor3 = Color3.fromRGB(248, 250, 252)
 	codeBox.PlaceholderText = Localization.t(lang, "code_hint")
@@ -452,7 +548,7 @@ function HudController.init(remotes: ClientRemotes)
 	codeBox.Parent = shopModal
 	makeCorner(codeBox, 8)
 
-	local btnRedeem = makeBtn(shopModal, "RedeemBtn", Localization.t(lang, "btn_redeem"), UDim2.new(0.38, -20, 0, 32), UDim2.new(0.62, 8, 1, -84), Color3.fromRGB(22, 163, 74))
+	local btnRedeem = makeBtn(shopModal, "RedeemBtn", Localization.t(lang, "btn_redeem"), UDim2.new(0.38, -20, 0, 44), UDim2.new(0.62, 8, 1, -104), Color3.fromRGB(22, 163, 74))
 	btnRedeem.MouseButton1Click:Connect(function()
 		if #codeBox.Text > 0 then
 			remotes.shopAction:FireServer("code", codeBox.Text)
@@ -460,14 +556,14 @@ function HudController.init(remotes: ClientRemotes)
 		end
 	end)
 
-	local btnDaily = makeBtn(shopModal, "DailyBtn", Localization.t(lang, "btn_daily"), UDim2.new(0.5, -16, 0, 34), UDim2.new(0, 12, 1, -44), Color3.fromRGB(37, 99, 235))
+	local btnDaily = makeBtn(shopModal, "DailyBtn", Localization.t(lang, "btn_daily"), UDim2.new(0.5, -16, 0, 44), UDim2.new(0, 12, 1, -54), Color3.fromRGB(37, 99, 235))
 	btnDaily.MouseButton1Click:Connect(function()
 		if btnDaily.Active then
 			remotes.shopAction:FireServer("daily")
 		end
 	end)
 
-	local btnQuest = makeBtn(shopModal, "QuestBtn", "", UDim2.new(0.5, -16, 0, 34), UDim2.new(0.5, 4, 1, -44), Color3.fromRGB(147, 51, 234))
+	local btnQuest = makeBtn(shopModal, "QuestBtn", "", UDim2.new(0.5, -16, 0, 44), UDim2.new(0.5, 4, 1, -54), Color3.fromRGB(147, 51, 234))
 	btnQuest.MouseButton1Click:Connect(function()
 		if btnQuest.Active then
 			remotes.shopAction:FireServer("quest")
@@ -507,7 +603,7 @@ function HudController.init(remotes: ClientRemotes)
 	local btnMotion = makeBtn(helpModal, "ReduceMotion", "", UDim2.new(0.62, -14, 0, 32), UDim2.new(0, 10, 1, -42), Color3.fromRGB(67, 56, 202))
 	local lastState: StatePayload? = nil
 	local renderCodex: ((GameTypes.PlayerSnapshot, Lang, string) -> ())? = nil
-	local shopControls: { GuiObject } = { shopMotion, upgScroll, codeBox, btnRedeem, btnDaily, btnQuest }
+	local shopControls: { GuiObject } = { shopMotion, shopBgm, upgScroll, codeBox, btnRedeem, btnDaily, btnQuest }
 	local function selectTab(key: string)
 		selectedTab = key
 		for tab, button in pairs(tabs) do
@@ -517,7 +613,9 @@ function HudController.init(remotes: ClientRemotes)
 			control.Visible = key == "shop"
 		end
 		if key ~= "shop" and not renderCodex then
-			renderCodex = CodexPanel.mount(shopModal)
+			renderCodex = CodexPanel.mount(shopModal, function(relicKey: string)
+				remotes.shopAction:FireServer("museum_pin", relicKey)
+			end)
 		end
 		if renderCodex and lastState then
 			renderCodex(lastState.playerData, lang, key)
@@ -599,7 +697,7 @@ function HudController.init(remotes: ClientRemotes)
 			local sign = map and map:FindFirstChild("GallerySign_" .. tostring(g))
 			if sign then
 				local owner = owners[g]
-				local title = if owner then string.format(Localization.t(lang, "gallery_owner"), g, owner.ownerName, owner.passiveIncome)
+				local title = if owner then string.format(Localization.t(lang, "gallery_owner"), g, owner.ownerName, owner.passiveIncome, owner.rebirths)
 					else string.format(Localization.t(lang, "gallery_name"), g)
 				for _, face in ipairs(sign:GetChildren()) do
 					local label = face:FindFirstChild("GalleryName")
@@ -614,11 +712,19 @@ function HudController.init(remotes: ClientRemotes)
 				local orb = map and map:FindFirstChild(name)
 				local key = orb and orb:GetAttribute("RelicKey")
 				local status = orb and orb:GetAttribute("RelicState")
+				local mutation = orb and orb:GetAttribute("RelicMutation")
 				if orb and orb:IsA("BasePart") then
+					RelicModelBuilder.syncOrb(
+						orb,
+						if type(key) == "string" then key else nil,
+						if type(status) == "string" then status else nil,
+						if type(mutation) == "string" then mutation else nil
+					)
 					EffectsAndAudioController.trackOrb(orb, status == "CURSED", (g - 1) * GameConfig.MAX_RELICS_PER_PLAYER + p)
 				end
+				local mutText = if type(mutation) == "string" then mutation else "NONE"
 				local signature = if type(key) == "string" and type(status) == "string"
-					then table.concat({ key, status, lang, tostring(reduced) }, "|") else ""
+					then table.concat({ key, status, mutText, lang, tostring(reduced) }, "|") else ""
 				local marker = markers[name]
 				if marker and (marker.gui.Parent ~= orb or marker.signature ~= signature) then
 					if marker.pulse then
@@ -630,7 +736,8 @@ function HudController.init(remotes: ClientRemotes)
 				if not markers[name] and orb and orb:IsA("BasePart") and type(key) == "string" and type(status) == "string" then
 					local statusKey = if status == "PURIFIED" then "relic_purified" elseif status == "CURSED" then "uv_cursed"
 						elseif status == "RARE" then "uv_rare" else "uv_normal"
-					local title = Localization.t(lang, key) .. "\n" .. Localization.t(lang, statusKey)
+					local mutPrefix = if mutText ~= "NONE" then "[" .. Localization.t(lang, "mut_" .. mutText) .. "] " else ""
+					local title = mutPrefix .. Localization.t(lang, key) .. "\n" .. Localization.t(lang, statusKey)
 					markers[name] = createRelicMarker(orb, title, status, signature, reduced)
 				end
 			end
@@ -701,10 +808,22 @@ function HudController.init(remotes: ClientRemotes)
 		end
 		if strikeKey and (newLot or not previous or previous.phaseTimer ~= state.phaseTimer) then
 			EffectsAndAudioController.playGavel(state.phaseTimer == 1)
+			WorldAnimator.playGavelStrike(state.phaseTimer == 1)
 		end
 	end
 
 	local function refreshShopLabels(state: StatePayload)
+		local data = state.playerData
+		if data.rebirthQuote ~= reviewedId then
+			reviewedId = data.rebirthQuote
+			review.Visible = reviewedId ~= nil and shopModal.Visible and selectedTab == "shop"
+		end
+		if review.Visible then
+			warning.Text = string.format(Localization.t(lang, "rebirth_review"), data.rebirths + 1,
+				CodexPanel.amount(lang, data.rebirthCost), #data.relics)
+			cancel.Text = Localization.t(lang, "trade_cancel")
+			confirm.Text = Localization.t(lang, "trade_confirm")
+		end
 		tabs.shop.Text = Localization.t(lang, "btn_shop")
 		tabs.codex.Text = Localization.t(lang, "tab_codex")
 		tabs.achievements.Text = Localization.t(lang, "tab_achievements")
@@ -752,8 +871,52 @@ function HudController.init(remotes: ClientRemotes)
 			end
 		end
 		for button, spec in pairs(products) do
-			local blocked = spec.key == "instant_purify" and not hasCurse
-			updateOffer(button, spec, "shop_product", if blocked then "shop_no_curse" else nil)
+			local reason: string? = nil
+			if spec.key == "instant_purify" then
+				if not hasCurse then
+					reason = "shop_no_curse"
+				elseif state.playerData.availableCoins < state.playerData.coins then
+					reason = "shop_bid_hold"
+				end
+			end
+			updateOffer(button, spec, "shop_product", reason)
+		end
+		shopBgm.Text = Localization.t(lang, if EffectsAndAudioController.isBgmEnabled() then "bgm_on" else "bgm_off")
+		local wProg = state.playerData.weeklyQuestProgress
+		local wGoal = state.playerData.weeklyQuestGoal
+		local wReady = wProg >= wGoal and not state.playerData.weeklyQuestClaimed
+		btnWeekly.Active = wReady
+		btnWeekly.AutoButtonColor = wReady
+		btnWeekly.BackgroundColor3 = if wReady then Color3.fromRGB(13, 115, 107) else Color3.fromRGB(51, 65, 85)
+		if state.playerData.weeklyQuestClaimed then
+			btnWeekly.Text = Localization.t(lang, "weekly_claimed")
+		elseif wReady then
+			local wReward = if state.playerData.doubleCoins then GameConfig.WEEKLY_QUEST_REWARD * 2 else GameConfig.WEEKLY_QUEST_REWARD
+			btnWeekly.Text = string.format(Localization.t(lang, "weekly_ready"), wReward)
+		else
+			btnWeekly.Text = string.format(Localization.t(lang, "btn_weekly"), wProg, wGoal)
+		end
+		rebirthInfo.Text = string.format(Localization.t(lang, "rebirth_status"), state.playerData.rebirths, GameConfig.MAX_REBIRTHS, state.playerData.prestigeMult)
+		local maxed = state.playerData.rebirths >= GameConfig.MAX_REBIRTHS
+		btnRebirth.Active = not maxed and state.playerData.availableCoins >= state.playerData.rebirthCost
+		btnRebirth.AutoButtonColor = btnRebirth.Active
+		btnRebirth.BackgroundColor3 = if maxed then Color3.fromRGB(51, 65, 85) elseif btnRebirth.Active then Color3.fromRGB(185, 28, 28) else Color3.fromRGB(71, 85, 105)
+		btnRebirth.Text = if maxed then Localization.t(lang, "rebirth_max")
+			else string.format(Localization.t(lang, "btn_rebirth"), CodexPanel.amount(lang, state.playerData.rebirthCost))
+		for sId, sInfo in pairs(skinButtons) do
+			local name = Localization.t(lang, sInfo.spec.nameKey)
+			local unlocked = state.playerData.unlockedSkins[sId] == true
+			local equipped = state.playerData.equippedSkin == sId
+			if equipped then
+				sInfo.btn.Text = string.format(Localization.t(lang, "skin_equipped"), name)
+				sInfo.btn.BackgroundColor3 = Color3.fromRGB(13, 115, 107)
+			elseif unlocked then
+				sInfo.btn.Text = string.format(Localization.t(lang, "skin_equip"), name)
+				sInfo.btn.BackgroundColor3 = Color3.fromRGB(67, 56, 202)
+			else
+				sInfo.btn.Text = string.format(Localization.t(lang, "skin_buy"), name, CodexPanel.amount(lang, sInfo.spec.cost))
+				sInfo.btn.BackgroundColor3 = Color3.fromRGB(51, 65, 85)
+			end
 		end
 	end
 
@@ -810,7 +973,12 @@ function HudController.init(remotes: ClientRemotes)
 		cardRow.Size = UDim2.new(1, -16, 0, if stacked then 148 else 122)
 	end
 
+	local saleId: string? = nil
+	local saleDeadline = 0
 	local function saleText(rel: GameTypes.RelicItem, data: GameTypes.PlayerSnapshot): string
+		if saleId == rel.id and os.clock() < saleDeadline then
+			return Localization.t(lang, "confirm_sale")
+		end
 		return string.format(Localization.t(lang, "btn_dump"), GameConfig.quickSaleValue(rel.baseValue, data.doubleCoins))
 	end
 
@@ -827,7 +995,7 @@ function HudController.init(remotes: ClientRemotes)
 			table.insert(parts, tostring(state.isBloodMoon))
 			table.insert(parts, tostring(stacked))
 			for _, rel in ipairs(state.playerData.relics) do
-				table.insert(parts, rel.id .. ":" .. (if rel.purified then "P" else rel.rarity))
+				table.insert(parts, rel.id .. ":" .. (if rel.purified then "P" else rel.rarity) .. ":" .. (rel.mutation or "NONE"))
 			end
 		end
 		return table.concat(parts, "|")
@@ -839,6 +1007,7 @@ function HudController.init(remotes: ClientRemotes)
 		end
 		renderGuide(state, lang, EffectsAndAudioController.isReduceMotion())
 		EffectsAndAudioController.syncState(state, lastState)
+		WorldAnimator.syncState(state, lang)
 		renderAuction(state)
 		renderGalleries(state)
 		renderTrade(state, lang)
@@ -861,12 +1030,16 @@ function HudController.init(remotes: ClientRemotes)
 		local pKey = if state.phase == "PEEK" then "phase_peek" elseif state.phase == "BIDDING" then "phase_bid" elseif state.phase == "NIGHT_HAUNT" then "phase_night" else "phase_settle"
 		if state.isBloodMoon then
 			pKey = "phase_blood_moon"
+		elseif state.isGrandGala and (state.phase == "PEEK" or state.phase == "BIDDING") then
+			pKey = if state.phase == "PEEK" then "phase_gala_peek" else "phase_gala_bid"
 		end
-		phaseLabel.TextColor3 = if state.isBloodMoon then Color3.fromRGB(255, 135, 151) else Color3.fromRGB(250, 204, 21)
+		phaseLabel.TextColor3 = if state.isBloodMoon then Color3.fromRGB(255, 135, 151)
+			elseif state.isGrandGala then Color3.fromRGB(253, 224, 71)
+			else Color3.fromRGB(250, 204, 21)
 		phaseLabel.Text = Localization.t(lang, pKey) .. " (" .. tostring(state.phaseTimer) .. "s)"
 		local free = state.playerData.availableCoins
 		statsLabel.Text = if free < state.playerData.coins
-			then string.format(Localization.t(lang, "bid_reserved"), free, state.playerData.coins - free)
+			then string.format(Localization.t(lang, "bid_reserved"), free, state.playerData.coins - free, state.playerData.passiveIncome, state.playerData.sanity)
 			else string.format(Localization.t(lang, "player_stats"), state.playerData.coins, state.playerData.passiveIncome, state.playerData.sanity)
 		refreshShopLabels(state)
 
@@ -897,6 +1070,7 @@ function HudController.init(remotes: ClientRemotes)
 		end
 
 		lastSignature = sig
+		saleId = nil
 		clearCards()
 		bidRow.Visible = state.phase == "BIDDING"
 
@@ -947,7 +1121,8 @@ function HudController.init(remotes: ClientRemotes)
 						end
 						local map = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)
 						local beacon = map and map:FindFirstChild("VaultBeacon_" .. tostring(vIdxCopy))
-						EffectsAndAudioController.playUvScan(if beacon and beacon:IsA("BasePart") then beacon else nil)
+						local skinId = if lastState then lastState.playerData.equippedSkin else "classic"
+						EffectsAndAudioController.playUvScan(if beacon and beacon:IsA("BasePart") then beacon else nil, skinId)
 					end)
 				elseif isActive then
 					for bIdx, stepVal in ipairs(GameConfig.BID_INCREMENTS) do
@@ -988,7 +1163,10 @@ function HudController.init(remotes: ClientRemotes)
 					rName.TextColor3 = Color3.fromRGB(248, 250, 252)
 					rName.Font = Enum.Font.GothamBold
 					rName.TextScaled = true
-					rName.Text = Localization.t(lang, rel.nameKey)
+					local mutPrefix = if rel.mutation ~= nil and rel.mutation ~= "NONE"
+						then "[" .. Localization.t(lang, "mut_" .. rel.mutation) .. "] " else ""
+					rName.TextWrapped = true
+					rName.Text = mutPrefix .. Localization.t(lang, rel.nameKey)
 					rName.Parent = card
 					addTextLimit(rName, 9, 13)
 
@@ -1020,7 +1198,19 @@ function HudController.init(remotes: ClientRemotes)
 						UDim2.new(if split then 0.5 else 1, if split then -6 else -8, 0, 44),
 						UDim2.new(if split then 0.5 else 0, if split then 2 else 4, 1, -48),
 						if isCursed then Color3.fromRGB(168, 35, 47) else Color3.fromRGB(51, 65, 85))
-					dumpBtn.MouseButton1Click:Connect(function()
+					dumpBtn.Activated:Connect(function()
+						if rel.purified or (rel.mutation and rel.mutation ~= "NONE") then
+							local now = os.clock()
+							if saleId ~= idCopy or now >= saleDeadline then
+								saleId, saleDeadline = idCopy, now + 4
+								dumpBtn.Text = Localization.t(lang, "confirm_sale")
+								return
+							end
+							if saleDeadline - now > 3.65 then
+								return
+							end
+						end
+						saleId = nil
 						remotes.nightAction:FireServer("dump", idCopy)
 					end)
 					relicRefs[rel.id] = { status = statusLbl, sell = dumpBtn }
@@ -1069,6 +1259,12 @@ function HudController.init(remotes: ClientRemotes)
 		end
 	end)
 	layout("PEEK")
+	WorldAnimator.init({
+		peekVault = remotes.peekVault,
+		placeBid = remotes.placeBid,
+		nightAction = remotes.nightAction,
+		tradeAction = remotes.tradeAction,
+	})
 
 	remotes.stateSync.OnClientEvent:Connect(function(payload: unknown)
 		renderState(payload :: StatePayload)

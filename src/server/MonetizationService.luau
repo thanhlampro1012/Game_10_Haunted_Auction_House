@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local MonetizationConfig = require(Shared:WaitForChild("MonetizationConfig"))
 local Localization = require(Shared:WaitForChild("Localization"))
+local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local DataProfileService = require(script.Parent:WaitForChild("DataProfileService"))
 
 type Pass = { assetId: number, nameEn: string, nameVi: string }
@@ -18,7 +19,7 @@ local passes = MonetizationConfig.GAMEPASSES :: { [string]: Pass }
 local products = MonetizationConfig.DEV_PRODUCTS :: { [string]: Product }
 
 export type MonetizationHooks = {
-	preparePurify: (player: Player) -> (number, () -> (), { string }),
+	preparePurify: (player: Player) -> (number, () -> (), { string }, { GameTypes.SavedRelic }),
 	getLanguage: (player: Player) -> Localization.Lang,
 	grantCoins: (player: Player, amount: number) -> (),
 	purifyAllPlayerRelics: (player: Player) -> number,
@@ -179,6 +180,10 @@ function MonetizationService.handleRequest(player: Player, requestKind: string, 
 			return
 		end
 		if itemKey == "instant_purify" then
+			if DataProfileService.availableCoins(player) < DataProfileService.get(player).coins then
+				hooksRef.notify(player, Localization.t(lang, "purify_bid_hold"))
+				return
+			end
 			local targets = hooksRef.preparePurify(player)
 			if targets == 0 or DataProfileService.isPurifying(player) then
 				hooksRef.notify(player, Localization.t(lang, "purify_no_target"))

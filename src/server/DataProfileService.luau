@@ -10,10 +10,12 @@ local RunService = game:GetService("RunService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local Localization = require(Shared:WaitForChild("Localization"))
 local BadgeAndCodexService = require(script.Parent:WaitForChild("BadgeAndCodexService"))
 local TelemetryService = require(script.Parent:WaitForChild("TelemetryService"))
 local SecurityGuard = require(script.Parent:WaitForChild("SecurityGuard"))
+local TradeJournal = require(script.Parent:WaitForChild("TradeJournal"))
 
 export type StoredProfile = {
 	schemaVersion: number,
@@ -34,6 +36,17 @@ export type StoredProfile = {
 	dailyQuestDay: number,
 	dailyQuestProgress: number,
 	dailyQuestClaimed: boolean,
+	weeklyQuestWeek: number,
+	weeklyQuestProgress: number,
+	weeklyQuestClaimed: boolean,
+	seasonWeek: number,
+	seasonPurified: number,
+	rebirths: number,
+	museumTrophies: { string },
+	unlockedSkins: { [string]: boolean },
+	equippedSkin: string,
+	savedGallery: { GameTypes.SavedRelic },
+	starterRelicGranted: boolean,
 	upgrades: { [string]: number },
 	redeemedCodes: { [string]: boolean },
 }
@@ -41,14 +54,14 @@ export type StoredProfile = {
 local DataProfileService = {}
 
 local DATASTORE_NAME = "HauntedAuctionHouse_LIVE_v1"
-local SCHEMA_VERSION = 3
+local SCHEMA_VERSION = 5
 local RECEIPT_LIMIT = 50
 local MAX_ATTEMPTS = 4
 
 type PurchaseRequest = {
 	id: string,
 	coins: number,
-	prepare: ((Player) -> (number, () -> (), { string }))?,
+	prepare: ((Player) -> (number, () -> (), { string }, { GameTypes.SavedRelic }))?,
 }
 
 type Purchase = {
@@ -56,7 +69,9 @@ type Purchase = {
 	coins: number,
 	purified: number,
 	questDay: number,
+	questWeek: number,
 	purifiedKeys: { string }?,
+	gallery: { GameTypes.SavedRelic }?,
 	apply: (() -> ())?,
 }
 
@@ -68,6 +83,8 @@ type Session = {
 	active: boolean,
 	memoryOnly: boolean,
 	writing: boolean,
+	trading: boolean?,
+	rebirthQuote: { id: number, untilTime: number, gallery: { GameTypes.SavedRelic } }?,
 	conflict: StoredProfile?,
 	pending: { snapshot: StoredProfile, purchase: Purchase? }?,
 }
@@ -115,6 +132,17 @@ local function createDefaultProfile(): StoredProfile
 		dailyQuestDay = 0,
 		dailyQuestProgress = 0,
 		dailyQuestClaimed = false,
+		weeklyQuestWeek = 0,
+		weeklyQuestProgress = 0,
+		weeklyQuestClaimed = false,
+		seasonWeek = 0,
+		seasonPurified = 0,
+		rebirths = 0,
+		museumTrophies = {},
+		unlockedSkins = { classic = true },
+		equippedSkin = "classic",
+		savedGallery = {},
+		starterRelicGranted = false,
 		upgrades = {
 			uv_lens = 0,
 			fast_seal = 0,
@@ -127,6 +155,34 @@ end
 
 local function currentUtcDay(): number
 	return math.floor(os.time() / 86400)
+end
+
+local function currentUtcWeek(): number
+	return math.floor(os.time() / 604800)
+end
+
+local catalogKeys: { [string]: boolean } = {}
+for _, item in ipairs(GameConfig.RELIC_CATALOG) do
+	catalogKeys[item.nameKey] = true
+end
+
+local skinIds: { [string]: number } = {}
+for _, spec in ipairs(GameConfig.BEAM_SKINS) do
+	skinIds[spec.id] = spec.cost
+end
+
+local function validMutation(raw: unknown): GameTypes.RelicMutation
+	if raw == "GILDED" or raw == "SPECTRAL" or raw == "BLOODFORGED" then
+		return raw
+	end
+	return "NONE"
+end
+
+local function validRarity(raw: unknown): GameTypes.RelicRarity
+	if raw == "RARE" or raw == "CURSED" or raw == "PURIFIED" then
+		return raw
+	end
+	return "NORMAL"
 end
 
 function DataProfileService.init()
@@ -212,7 +268,7 @@ local function decode(raw: unknown): StoredProfile?
 	end
 	local tbl = raw :: { [string]: unknown }
 	local version = tbl.schemaVersion
-	if version ~= nil and (type(version) ~= "number" or version > SCHEMA_VERSION) then
+	if tbl.tradeId ~= nil or (version ~= nil and (type(version) ~= "number" or version > SCHEMA_VERSION)) then
 		return nil
 	end
 	if type(tbl.writeId) == "string" then
@@ -238,6 +294,63 @@ local function decode(raw: unknown): StoredProfile?
 	profile.dailyQuestDay = natural(tbl.dailyQuestDay, 0)
 	profile.dailyQuestProgress = natural(tbl.dailyQuestProgress, 0)
 	profile.dailyQuestClaimed = tbl.dailyQuestClaimed == true
+	profile.weeklyQuestWeek = natural(tbl.weeklyQuestWeek, 0)
+	profile.weeklyQuestProgress = math.min(GameConfig.WEEKLY_QUEST_GOAL, natural(tbl.weeklyQuestProgress, 0))
+	profile.weeklyQuestClaimed = tbl.weeklyQuestClaimed == true
+	profile.seasonWeek = natural(tbl.seasonWeek, 0)
+	profile.seasonPurified = natural(tbl.seasonPurified, 0)
+	profile.starterRelicGranted = tbl.starterRelicGranted == true
+		or (version == 4 and type(tbl.savedGallery) == "table")
+	profile.rebirths = math.min(GameConfig.MAX_REBIRTHS, natural(tbl.rebirths, 0))
+	local skins = readFlags(tbl.unlockedSkins)
+	skins.classic = true
+	for id in pairs(skins) do
+		if skinIds[id] == nil then
+			skins[id] = nil
+		end
+	end
+	profile.unlockedSkins = skins
+	if type(tbl.equippedSkin) == "string" and skins[tbl.equippedSkin :: string] then
+		profile.equippedSkin = tbl.equippedSkin :: string
+	end
+	if type(tbl.museumTrophies) == "table" then
+		local seenPin: { [string]: boolean } = {}
+		for _, keyRaw in ipairs(tbl.museumTrophies :: { unknown }) do
+			if type(keyRaw) == "string" and catalogKeys[keyRaw] and not seenPin[keyRaw]
+				and #profile.museumTrophies < GameConfig.MUSEUM_MAX_TROPHIES then
+				seenPin[keyRaw] = true
+				table.insert(profile.museumTrophies, keyRaw)
+			end
+		end
+	end
+	if type(tbl.savedGallery) == "table" then
+		local usedSlots: { [number]: boolean } = {}
+		for _, entryRaw in ipairs(tbl.savedGallery :: { unknown }) do
+			if #profile.savedGallery >= GameConfig.MAX_RELICS_PER_PLAYER then
+				break
+			end
+			if type(entryRaw) == "table" then
+				local entry = entryRaw :: { [string]: unknown }
+				local nameKey = entry.nameKey
+				local pIdx = natural(entry.pedestalIndex, 0)
+				if type(nameKey) == "string" and catalogKeys[nameKey]
+					and pIdx >= 1 and pIdx <= GameConfig.MAX_RELICS_PER_PLAYER and not usedSlots[pIdx] then
+					usedSlots[pIdx] = true
+					table.insert(profile.savedGallery, {
+						nameKey = nameKey,
+						rarity = validRarity(entry.rarity),
+						mutation = validMutation(entry.mutation),
+						curseLevel = if type(entry.curseLevel) == "number" and entry.curseLevel == entry.curseLevel
+							then math.clamp(entry.curseLevel, 0, 100) else 15,
+						baseValue = math.max(10, natural(entry.baseValue, 160)),
+						incomePerSec = math.max(1, natural(entry.incomePerSec, 6)),
+						pedestalIndex = pIdx,
+						purified = entry.purified == true,
+					})
+				end
+			end
+		end
+	end
 	if type(tbl.upgrades) == "table" then
 		for key, level in pairs(tbl.upgrades :: { [string]: unknown }) do
 			if type(key) == "string" then
@@ -247,6 +360,10 @@ local function decode(raw: unknown): StoredProfile?
 	end
 	profile.redeemedCodes = readFlags(tbl.redeemedCodes)
 	profile.achievements = readFlags(tbl.achievements)
+	-- Huy hiệu 8/8 cũ vẫn thuộc về người chơi. Mốc 24/24 xét lại từ Sổ Tay.
+	if version == 3 or version == 4 then
+		profile.achievements.master_collector = nil
+	end
 	profile.codexRewards = readFlags(tbl.codexRewards)
 	if type(tbl.codexUnlocked) == "table" then
 		for key, entry in pairs(tbl.codexUnlocked :: { [string]: unknown }) do
@@ -277,7 +394,7 @@ end
 
 function DataProfileService.isReady(player: Player): boolean
 	local session = sessions[player.UserId]
-	return closeDeadline == nil and session ~= nil and session.active and session.player == player
+	return closeDeadline == nil and session ~= nil and session.active and session.player == player and not session.trading
 end
 
 function DataProfileService.canPublishScore(player: Player): boolean
@@ -287,14 +404,27 @@ function DataProfileService.canPublishScore(player: Player): boolean
 end
 
 local function refreshQuestDay(profile: StoredProfile): boolean
+	local changed = false
 	local today = currentUtcDay()
-	if profile.dailyQuestDay == today then
-		return false
+	if profile.dailyQuestDay ~= today then
+		profile.dailyQuestDay = today
+		profile.dailyQuestProgress = 0
+		profile.dailyQuestClaimed = false
+		changed = true
 	end
-	profile.dailyQuestDay = today
-	profile.dailyQuestProgress = 0
-	profile.dailyQuestClaimed = false
-	return true
+	local week = currentUtcWeek()
+	if profile.weeklyQuestWeek ~= week then
+		profile.weeklyQuestWeek = week
+		profile.weeklyQuestProgress = 0
+		profile.weeklyQuestClaimed = false
+		changed = true
+	end
+	if profile.seasonWeek ~= week then
+		profile.seasonWeek = week
+		profile.seasonPurified = 0
+		changed = true
+	end
+	return changed
 end
 
 function DataProfileService.loadPlayer(player: Player): boolean
@@ -316,6 +446,12 @@ function DataProfileService.loadPlayer(player: Player): boolean
 		ok, raw = retry(function()
 			return store:GetAsync("u_" .. tostring(userId), options)
 		end)
+		if ok and raw ~= nil then
+			raw = TradeJournal.recover(store, "u_" .. tostring(userId), raw, retry)
+			if raw == nil then
+				return false
+			end
+		end
 	end
 	if (not ok and not RunService:IsStudio()) or player.Parent ~= Players or closeDeadline then
 		return false
@@ -409,25 +545,72 @@ function DataProfileService.spendCoins(player: Player, cost: number, reason: Tel
 	return true
 end
 
-function DataProfileService.commitTradeBalances(a: Player, b: Player, giveA: number, giveB: number): boolean
-	if a == b or not SecurityGuard.isInteger(giveA) or not SecurityGuard.isInteger(giveB)
-		or giveA > DataProfileService.availableCoins(a) or giveB > DataProfileService.availableCoins(b) then
+function DataProfileService.gallerySnapshot(relics: { GameTypes.RelicItem }, multiplier: number?): { GameTypes.SavedRelic }
+	local out: { GameTypes.SavedRelic } = {}
+	for _, rel in ipairs(relics) do
+		if not rel.sold and #out < GameConfig.MAX_RELICS_PER_PLAYER then
+			local purify = multiplier ~= nil and rel.rarity == "CURSED" and not rel.purified
+			table.insert(out, {
+				nameKey = rel.nameKey,
+				rarity = if purify then "PURIFIED" else rel.rarity,
+				curseLevel = if purify then 0 else math.clamp(rel.curseLevel, 0, 100),
+				mutation = rel.mutation or "NONE",
+				baseValue = math.floor(rel.baseValue),
+				incomePerSec = math.floor(rel.incomePerSec * (if purify then multiplier or 1 else 1)),
+				pedestalIndex = math.clamp(math.floor(rel.pedestalIndex), 1, GameConfig.MAX_RELICS_PER_PLAYER),
+				purified = purify or rel.purified,
+			})
+		end
+	end
+	return out
+end
+
+type TradePlan = {
+	itemsA: { GameTypes.RelicItem },
+	itemsB: { GameTypes.RelicItem },
+	allowed: () -> boolean,
+}
+
+local function tradeSide(session: Session, items: { GameTypes.RelicItem }, balance: number): TradeJournal.Side
+	local before = assert(decode(session.profile), "Invalid trade profile")
+	local after = assert(decode(before), "Invalid trade copy")
+	before.writeId = HttpService:GenerateGUID(false)
+	after.writeId = HttpService:GenerateGUID(false)
+	after.coins = balance
+	after.savedGallery = DataProfileService.gallerySnapshot(items)
+	for _, item in ipairs(items) do
+		BadgeAndCodexService.record(after, nil, item.nameKey, item.purified)
+	end
+	BadgeAndCodexService.checkCoins(after, nil)
+	return {
+		key = "u_" .. tostring(session.userId), version = session.profile.writeId,
+		before = before, after = after,
+	}
+end
+
+-- Không tiếp tục giao dịch trên dữ liệu có thể đã được server khác nhận.
+local function endTradeWrite(session: Session, raw: unknown, side: TradeJournal.Side, decision: string?): boolean
+	session.writing = false
+	session.trading = false
+	local profile = decode(raw)
+	local target = (if decision == "commit" then side.after else side.before) :: StoredProfile
+	if decision == "abort" and profile and profile.writeId == side.version then
+		return true
+	end
+	if not raw or not profile or profile.writeId ~= target.writeId then
+		sessions[session.userId] = nil
+		dirtyFlags[session.userId] = nil
+		local player = session.player
+		if player and player.Parent == Players then
+			player:Kick(Localization.t(Localization.detectLang(player.LocaleId), "profile_conflict"))
+		end
 		return false
 	end
-	local first, second = DataProfileService.get(a), DataProfileService.get(b)
-	local balanceA = first.coins - giveA + giveB
-	local balanceB = second.coins - giveB + giveA
-	if not SecurityGuard.isInteger(balanceA) or not SecurityGuard.isInteger(balanceB) then
-		return false
+	session.profile.writeId = profile.writeId
+	if not session.active then
+		session.profile = profile
+		dirtyFlags[session.userId] = false
 	end
-	first.coins, second.coins = balanceA, balanceB
-	TelemetryService.economy(a, giveB - giveA, balanceA, "Trade")
-	TelemetryService.economy(b, giveA - giveB, balanceB, "Trade")
-	dirtyFlags[a.UserId], dirtyFlags[b.UserId] = true, true
-	BadgeAndCodexService.checkCoins(first, a)
-	BadgeAndCodexService.checkCoins(second, b)
-	syncLeaderstats(a, first)
-	syncLeaderstats(b, second)
 	return true
 end
 
@@ -477,8 +660,138 @@ function DataProfileService.recordPurify(player: Player, key: string, manual: bo
 		BadgeAndCodexService.firstSeal(p, player)
 	end
 	p.dailyQuestProgress = math.min(GameConfig.DAILY_QUEST_GOAL, p.dailyQuestProgress + 1)
+	p.weeklyQuestProgress = math.min(GameConfig.WEEKLY_QUEST_GOAL, p.weeklyQuestProgress + 1)
+	p.seasonPurified += 1
 	dirtyFlags[player.UserId] = true
 	syncLeaderstats(player, p)
+end
+
+function DataProfileService.saveGallery(player: Player, relics: { GameTypes.RelicItem })
+	if not DataProfileService.isReady(player) then
+		return
+	end
+	local p = DataProfileService.get(player)
+	p.savedGallery = DataProfileService.gallerySnapshot(relics)
+	dirtyFlags[player.UserId] = true
+end
+
+function DataProfileService.updateCurse(userId: number, pedestal: number, level: number)
+	local session = sessions[userId]
+	if not session or not session.active or session.trading then
+		return
+	end
+	for _, item in ipairs(session.profile.savedGallery) do
+		if item.pedestalIndex == pedestal then
+			if item.curseLevel ~= level then
+				item.curseLevel = level
+				dirtyFlags[userId] = true
+			end
+			return
+		end
+	end
+end
+
+function DataProfileService.prestigeMultiplier(player: Player): number
+	local p = DataProfileService.get(player)
+	return (1 + p.rebirths * GameConfig.REBIRTH_MULT_PER_LEVEL)
+		* (1 + #p.museumTrophies * GameConfig.MUSEUM_BONUS_PER_TROPHY)
+end
+
+local quoteSerial = 0
+function DataProfileService.rebirthQuote(player: Player): number?
+	local session = sessions[player.UserId]
+	local quote = session.rebirthQuote
+	if quote and os.clock() < quote.untilTime and quote.gallery == session.profile.savedGallery then
+		return quote.id
+	end
+	session.rebirthQuote = nil
+	return nil
+end
+
+function DataProfileService.previewRebirth(player: Player): string?
+	local p = DataProfileService.get(player)
+	if p.rebirths >= GameConfig.MAX_REBIRTHS then
+		return "rebirth_max"
+	end
+	if DataProfileService.availableCoins(player) < GameConfig.rebirthCost(p.rebirths) then
+		return "rebirth_funds"
+	end
+	quoteSerial += 1
+	sessions[player.UserId].rebirthQuote = { id = quoteSerial, untilTime = os.clock() + 15, gallery = p.savedGallery }
+	return nil
+end
+
+function DataProfileService.performRebirth(player: Player, quote: number): (boolean, string, number)
+	local p = DataProfileService.get(player)
+	if DataProfileService.rebirthQuote(player) ~= quote then
+		return false, "rebirth_expired", p.rebirths
+	end
+	sessions[player.UserId].rebirthQuote = nil
+	if p.rebirths >= GameConfig.MAX_REBIRTHS then
+		return false, "rebirth_max", p.rebirths
+	end
+	local cost = GameConfig.rebirthCost(p.rebirths)
+	if not DataProfileService.spendCoins(player, cost, "Upgrade") then
+		return false, "rebirth_funds", p.rebirths
+	end
+	p.rebirths += 1
+	p.savedGallery = {}
+	dirtyFlags[player.UserId] = true
+	return true, "rebirth_ok", p.rebirths
+end
+
+function DataProfileService.claimWeeklyQuest(player: Player, doublePass: boolean): (boolean, number)
+	local p = DataProfileService.get(player)
+	if p.weeklyQuestClaimed or p.weeklyQuestProgress < GameConfig.WEEKLY_QUEST_GOAL then
+		return false, 0
+	end
+	p.weeklyQuestClaimed = true
+	local reward = GameConfig.WEEKLY_QUEST_REWARD
+	DataProfileService.addCoins(player, reward, doublePass, "Quest")
+	return true, if doublePass then reward * 2 else reward
+end
+
+function DataProfileService.buyOrEquipSkin(player: Player, skinId: string): (boolean, string)
+	local cost = skinIds[skinId]
+	if cost == nil then
+		return false, "skin_missing"
+	end
+	local p = DataProfileService.get(player)
+	if p.unlockedSkins[skinId] then
+		p.equippedSkin = skinId
+		dirtyFlags[player.UserId] = true
+		return true, "skin_updated"
+	end
+	if not DataProfileService.spendCoins(player, cost, "Upgrade") then
+		return false, "skin_funds"
+	end
+	p.unlockedSkins[skinId] = true
+	p.equippedSkin = skinId
+	dirtyFlags[player.UserId] = true
+	return true, "skin_updated"
+end
+
+function DataProfileService.toggleMuseumTrophy(player: Player, relicKey: string): (boolean, string)
+	if not catalogKeys[relicKey] then
+		return false, "museum_locked"
+	end
+	local p = DataProfileService.get(player)
+	local entry = p.codexUnlocked[relicKey]
+	if not entry or not entry.seen then
+		return false, "museum_locked"
+	end
+	local existing = table.find(p.museumTrophies, relicKey)
+	if existing then
+		table.remove(p.museumTrophies, existing)
+		dirtyFlags[player.UserId] = true
+		return true, "museum_updated"
+	end
+	if #p.museumTrophies >= GameConfig.MUSEUM_MAX_TROPHIES then
+		return false, "museum_full"
+	end
+	table.insert(p.museumTrophies, relicKey)
+	dirtyFlags[player.UserId] = true
+	return true, "museum_updated"
 end
 
 function DataProfileService.recordAuctionWin(player: Player)
@@ -562,6 +875,7 @@ local function creditPurchase(profile: StoredProfile, purchase: Purchase, player
 	profile.coins += purchase.coins
 	BadgeAndCodexService.checkCoins(profile, player)
 	if purchase.purified > 0 then
+		profile.savedGallery = assert(purchase.gallery, "Missing purified gallery")
 		profile.purifiedTotal += purchase.purified
 		BadgeAndCodexService.checkPurified(profile, player)
 		for _, key in ipairs(purchase.purifiedKeys or {}) do
@@ -570,6 +884,10 @@ local function creditPurchase(profile: StoredProfile, purchase: Purchase, player
 		-- Receipt xác nhận sau nửa đêm không cộng lại nhiệm vụ của hôm qua.
 		if purchase.questDay == profile.dailyQuestDay then
 			profile.dailyQuestProgress = math.min(GameConfig.DAILY_QUEST_GOAL, profile.dailyQuestProgress + purchase.purified)
+		end
+		if purchase.questWeek == profile.weeklyQuestWeek then
+			profile.weeklyQuestProgress = math.min(GameConfig.WEEKLY_QUEST_GOAL, profile.weeklyQuestProgress + purchase.purified)
+			profile.seasonPurified += purchase.purified
 		end
 	end
 end
@@ -675,10 +993,13 @@ local function write(session: Session, request: PurchaseRequest?): (boolean, boo
 			return false, false
 		end
 		refreshQuestDay(profile)
-		local reward: Purchase = { id = request.id, coins = request.coins, purified = 0, questDay = profile.dailyQuestDay }
+		local reward: Purchase = { id = request.id, coins = request.coins, purified = 0, questDay = profile.dailyQuestDay, questWeek = profile.weeklyQuestWeek }
 		local prepare = request.prepare
 		if prepare then
-			reward.purified, reward.apply, reward.purifiedKeys = prepare(player)
+			if session.bidHold > 0 then
+				return false, false
+			end
+			reward.purified, reward.apply, reward.purifiedKeys, reward.gallery = prepare(player)
 			-- Món cuối có thể đã bán trong lúc mở cửa sổ mua. Không xác nhận receipt rỗng.
 			if reward.purified == 0 then
 				return false, false
@@ -740,7 +1061,7 @@ function DataProfileService.isPurifying(player: Player): boolean
 	return purchase ~= nil and purchase.apply ~= nil
 end
 
-function DataProfileService.processReceipt(player: Player, id: string, coins: number, prepare: ((Player) -> (number, () -> (), { string }))?): (boolean, boolean)
+function DataProfileService.processReceipt(player: Player, id: string, coins: number, prepare: ((Player) -> (number, () -> (), { string }, { GameTypes.SavedRelic }))?): (boolean, boolean)
 	-- MarketplaceService có thể chuyển receipt trước khi GetAsync hoàn tất.
 	local deadline = os.clock() + 25
 	while not DataProfileService.isReady(player) do
@@ -766,6 +1087,65 @@ function DataProfileService.savePlayer(userId: number): boolean
 		dirtyFlags[userId] = nil
 	end
 	return saved
+end
+
+function DataProfileService.commitTradeBalances(a: Player, b: Player, giveA: number, giveB: number, plan: TradePlan?): boolean
+	if not plan or a == b or not DataProfileService.isReady(a) or not DataProfileService.isReady(b)
+		or not SecurityGuard.isInteger(giveA) or not SecurityGuard.isInteger(giveB)
+		or giveA > DataProfileService.availableCoins(a) or giveB > DataProfileService.availableCoins(b) then
+		return false
+	end
+	local left, right = sessions[a.UserId], sessions[b.UserId]
+	if left.writing or right.writing or left.pending or right.pending or left.bidHold > 0 or right.bidHold > 0
+		or left.memoryOnly ~= right.memoryOnly then
+		return false
+	end
+	local first, second = left.profile, right.profile
+	local balanceA = first.coins - giveA + giveB
+	local balanceB = second.coins - giveB + giveA
+	if not SecurityGuard.isInteger(balanceA) or not SecurityGuard.isInteger(balanceB) then
+		return false
+	end
+	if not left.memoryOnly then
+		local store = dataStore
+		if not store then
+			return false
+		end
+		-- Chốt tiến độ trước giao dịch. Nếu kho lưu trữ đang lỗi, giữ phiên để autosave thử lại.
+		left.trading, right.trading = true, true
+		if not DataProfileService.savePlayer(a.UserId) or not DataProfileService.savePlayer(b.UserId)
+			or not left.active or not right.active or left.writing or right.writing
+			or sessions[a.UserId] ~= left or sessions[b.UserId] ~= right or closeDeadline or not plan.allowed() then
+			left.trading, right.trading = false, false
+			return false
+		end
+		local sideA = tradeSide(left, plan.itemsA, balanceA)
+		local sideB = tradeSide(right, plan.itemsB, balanceB)
+		left.writing, right.writing = true, true
+		local decision, rawA, rawB = TradeJournal.exchange(store, sideA, sideB, function()
+			return left.active and right.active and closeDeadline == nil and plan.allowed()
+		end, retry)
+		endTradeWrite(left, rawA, sideA, decision)
+		endTradeWrite(right, rawB, sideB, decision)
+		if decision ~= "commit" then
+			return false
+		end
+	end
+	-- Nếu một người đã rời sau quyết định commit, họ nhận kết quả khi vào lại.
+	local function apply(player: Player, session: Session, balance: number)
+		if session.active and sessions[player.UserId] == session then
+			local profile = session.profile
+			local delta = balance - profile.coins
+			profile.coins = balance
+			TelemetryService.economy(player, delta, balance, "Trade")
+			dirtyFlags[player.UserId] = true
+			BadgeAndCodexService.checkCoins(profile, player)
+			syncLeaderstats(player, profile)
+		end
+	end
+	apply(a, left, balanceA)
+	apply(b, right, balanceB)
+	return true
 end
 
 function DataProfileService.cleanupPlayer(player: Player)

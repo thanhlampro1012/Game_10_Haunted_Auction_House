@@ -1,0 +1,20 @@
+{
+  "GAMEPASSES": {
+    "vip_collector": 0,
+    "double_coins": 0,
+    "auto_uv": 0
+  },
+  "DEV_PRODUCTS": {
+    "coin_pack_s": 0,
+    "coin_pack_l": 0,
+    "instant_purify": 0
+  },
+  "ACHIEVEMENTS": {
+    "first_win": 0,
+    "first_seal": 0,
+    "exorcist_10": 0,
+    "blood_moon_survivor": 0,
+    "coin_tycoon": 0,
+    "master_collector": 0
+  }
+}

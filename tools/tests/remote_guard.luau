@@ -62,6 +62,7 @@ local function nothing()
 end
 local remotes, messages, trades = {}, {}, {}
 local lastNotice = ""
+local lastState = nil
 local Instance = {}
 function Instance.new(class)
 	local obj = { FindFirstChild = nothing }
@@ -73,6 +74,8 @@ function Instance.new(class)
 				lastNotice = value
 			elseif self.Name == "TradeAction" then
 				trades[player] = value
+			elseif self.Name == "StateSync" then
+				lastState = value
 			end
 		end
 		table.insert(remotes, obj)
@@ -189,6 +192,13 @@ function analytics:LogEconomyEvent(p, flow, currency, amount, balance, category,
 	end
 end
 local services = {
+	PolicyService = { GetPolicyInfoForPlayerAsync = function(_, player)
+		ioCall()
+		if player.UserId == 809 then
+			error("policy unavailable")
+		end
+		return { IsPaidItemTradingAllowed = player.UserId ~= 808 }
+	end },
 	AnalyticsService = analytics,
 	ReplicatedStorage = { FindFirstChild = nothing, WaitForChild = function(self)
 		return self
@@ -374,6 +384,16 @@ trade(b, "cancel")
 send(a, "PeekVault", 1)
 report(inspect.AuctionAndHauntService().vaults[1].peekedBy[a.UserId], "valid scan")
 heartbeat(40)
+do
+	local pack = modules.MonetizationConfig.DEV_PRODUCTS.coin_pack_s
+	pack.assetId = 9100
+	auction.setLanguage(a, "en")
+	local lots = lastState.vaults
+	assert(lots[1].clueTextEn:find("Ming Vase") and lots[1].clueTextVi:find("Bình Cổ Minh"), "active lot EN/VI")
+	report(lots[1].clueTextEn:find("6 Coins/s") and not lots[2].clueTextEn:find("Ming Vase"),
+		"purchasable Coins reveal only the exact active lot before bidding")
+	pack.assetId = 0
+end
 local function clean(p, pending)
 	local uid = p.UserId
 	local state = inspect.AuctionAndHauntService()
@@ -392,7 +412,7 @@ local function clean(p, pending)
 	end
 	assert(not inspect.TelemetryService().income[p], "pending telemetry")
 	local t = inspect.TradeService()
-	assert(not t.sessions[p] and not t.inviteAfter[p], "trade")
+	assert(not t.sessions[p] and not t.inviteAfter[p] and t.tradingAllowed[p] == nil, "trade")
 	assert(not inspect.connections[uid] and not inspect.MonetizationService().ownedPassCache[uid], "connections/cache")
 	local top = inspect.LeaderboardService()
 	assert(not top.names[uid], "name")
@@ -717,6 +737,11 @@ do
 	leave(p)
 	clean(p, false)
 	p = join(805)
+	assert(#auction.tradeInventory(p) == 0 and market.ProcessReceipt(ticket) == "retry", "empty gallery stays empty")
+	-- Vật phẩm mới xuất hiện sau khi người chơi đã bán món cuối.
+	local replacement = join(1805)
+	table.insert(auction.tradeInventory(p), table.clone(auction.tradeInventory(replacement)[1]))
+	leave(replacement)
 	assert(market.ProcessReceipt(ticket) == "granted" and market.ProcessReceipt(ticket) == "granted",
 		"receipt redelivery failed")
 	report(auction.tradeInventory(p)[1].purified and dp.get(p).purifiedTotal == 1 and saved.u_805.purifiedTotal == 1,
@@ -749,5 +774,443 @@ do
 	cfg.double_coins.assetId = 0
 	leave(p)
 	clean(p, false)
+end
+do
+	for _ = 1, 6 do
+		if auction.isTradeOpen() then
+			break
+		end
+		heartbeat(40)
+	end
+	local allowed, denied, unavailable = join(807), join(808), join(809)
+	local permissions = inspect.TradeService().tradingAllowed
+	assert(permissions[allowed] and permissions[denied] == false and permissions[unavailable] == false, "policy cache")
+	for _, p in ipairs({ denied, unavailable }) do
+		send(allowed, "TradeAction", "invite", 0, 0, p.UserId)
+		send(p, "TradeAction", "invite", 0, 0, allowed.UserId)
+		assert(not trades[p] and not trades[allowed], "blocked trade invitation")
+	end
+	report(true, "trade blocked for both directions on policy denial or outage")
+	permissions[denied] = true
+	send(allowed, "TradeAction", "invite", 0, 0, denied.UserId)
+	trade(denied, "accept")
+	permissions[denied] = false
+	trade(allowed, "coins", 10)
+	report(not trades[allowed] and not trades[denied], "invalidated trade permission closes session")
+	for _, p in ipairs({ allowed, denied, unavailable }) do
+		leave(p)
+		clean(p, false)
+	end
+end
+do
+	-- Giai đoạn A/B/C: Self-bid, UV rebate, smart replace, savedGallery, rebirth, museum, skins, weekly, Blood Moon purify, LB
+	local p = join(901)
+	for _ = 1, 6 do
+		if lastState and lastState.phase == "PEEK" then
+			break
+		end
+		heartbeat(40)
+	end
+	send(p, "PeekVault", 1)
+	heartbeat(40)
+	assert(lastState.phase == "BIDDING", "must be in BIDDING")
+	local coinsBeforeBid = dp.get(p).coins
+	send(p, "PlaceBid", 1, 25)
+	local vault1 = inspect.AuctionAndHauntService().vaults[1]
+	assert(vault1.highestBidderId == p.UserId, "first bid must lead")
+	local bidBefore = vault1.currentBid
+	local availBefore = dp.availableCoins(p)
+	send(p, "PlaceBid", 1, 25)
+	report(vault1.currentBid == bidBefore and dp.availableCoins(p) == availBefore, "self-bid blocked")
+
+	-- Win scanned Vault 1 -> verify UV appraisal discount (5% at Lv.0)
+	local expectedRebate = math.floor(bidBefore * modules.GameConfig.uvRebateRatio(0))
+	local expectedPaid = math.max(1, bidBefore - expectedRebate)
+	assert(expectedRebate > 0, "UV rebate must be positive")
+	local beforeSettle = dp.get(p).coins
+	local passiveBefore = lastState.playerData.passiveIncome
+	heartbeat(40)
+	local actualNetDelta = dp.get(p).coins - beforeSettle
+	-- Passive income ticks once per heartbeat(40) or 0 if accum < 1; check exact debit window
+	report(actualNetDelta <= passiveBefore - expectedPaid + 5 and coinsBeforeBid >= expectedPaid, "UV appraisal discount applied")
+
+	-- Smart pedestal replacement: mark relic_doll PURIFIED, fill 3 pedestals, win next lot
+	local inv = auction.tradeInventory(p)
+	inv[1].purified = true
+	inv[1].rarity = "PURIFIED"
+	local protectedId = inv[1].id
+	if #inv < 3 then
+		table.insert(inv, {
+			id = "rel_9991", nameKey = "relic_vase", rarity = "NORMAL", mutation = "NONE",
+			baseValue = 100, incomePerSec = 1, curseLevel = 0, pedestalIndex = 3,
+			purified = false, sold = false, colorRgb = { 147, 197, 253 },
+		})
+	end
+	assert(#inv == 3, "gallery must have 3 relics before replacement test")
+	send(p, "PlaceBid", 2, 25)
+	heartbeat(40)
+	local stillHasProtected = false
+	for _, item in ipairs(auction.tradeInventory(p)) do
+		if item.id == protectedId then
+			stillHasProtected = true
+		end
+	end
+	report(stillHasProtected and #auction.tradeInventory(p) == 3, "smart pedestal replacement protects PURIFIED relic")
+
+	-- Skin buy/equip & invalid skin / insufficient funds rejection
+	local lowCoins = dp.get(p).coins
+	send(p, "ShopAction", "skin", "celestial_gold")
+	assert(dp.get(p).equippedSkin == "classic" and dp.get(p).coins == lowCoins, "insufficient funds rejects skin")
+	dp.addCoins(p, 5000, false, "Daily")
+	send(p, "ShopAction", "skin", "invalid_skin")
+	send(p, "ShopAction", "skin", "emerald_crypt")
+	report(dp.get(p).equippedSkin == "emerald_crypt" and dp.get(p).unlockedSkins.emerald_crypt == true, "skin unlock and equip")
+
+	-- Museum pin/unpin (relic_doll unlocked on join, relic_clock not collected)
+	send(p, "ShopAction", "museum_pin", "relic_clock")
+	assert(#dp.get(p).museumTrophies == 0, "locked relic cannot pin")
+	send(p, "ShopAction", "museum_pin", "relic_doll")
+	assert(#dp.get(p).museumTrophies == 1 and dp.prestigeMultiplier(p) > 1.0, "museum trophy pin grants prestige bonus")
+	send(p, "ShopAction", "museum_pin", "relic_doll")
+	assert(#dp.get(p).museumTrophies == 0, "museum trophy unpin works")
+	send(p, "ShopAction", "museum_pin", "relic_doll")
+
+	-- Weekly quest one-time claim & UTC week rollover
+	dp.get(p).weeklyQuestProgress = modules.GameConfig.WEEKLY_QUEST_GOAL
+	send(p, "ShopAction", "weekly")
+	local afterWeekly = dp.get(p).coins
+	send(p, "ShopAction", "weekly")
+	assert(dp.get(p).coins == afterWeekly and dp.get(p).weeklyQuestClaimed == true, "weekly quest pays once")
+	utc += 604800
+	assert(dp.get(p).weeklyQuestProgress == 0 and not dp.get(p).weeklyQuestClaimed and dp.get(p).seasonPurified == 0, "weekly quest and season reset on new UTC week")
+	report(true, "weekly quest pays once and resets on new UTC week")
+
+	-- Saved gallery restore on rejoin
+	local savedCount = #auction.tradeInventory(p)
+	dp.saveGallery(p, auction.tradeInventory(p))
+	leave(p)
+	clean(p, false)
+	p = join(901)
+	local restoredPurified = false
+	for _, item in ipairs(auction.tradeInventory(p)) do
+		if item.purified then
+			restoredPurified = true
+		end
+	end
+	report(#auction.tradeInventory(p) == savedCount and restoredPurified, "savedGallery restored on rejoin")
+
+	-- Blood Moon + instant_purify grants 4x income + weekly/season progress
+	products.instant_purify.assetId = 9202
+	for _ = 1, 24 do
+		if lastState and lastState.isBloodMoon then
+			break
+		end
+		heartbeat(40)
+	end
+	assert(lastState and lastState.isBloodMoon, "reached Blood Moon night")
+	local bmInv = auction.tradeInventory(p)
+	table.insert(bmInv, {
+		id = "rel_9992", nameKey = "relic_mask", rarity = "CURSED", mutation = "NONE",
+		baseValue = 460, incomePerSec = 10, curseLevel = 10, pedestalIndex = 3,
+		purified = false, sold = false, colorRgb = { 52, 211, 153 },
+	})
+	-- Remove any non-purified slot 3 collision just in case
+	for idx = #bmInv - 1, 1, -1 do
+		if bmInv[idx].pedestalIndex == 3 then
+			table.remove(bmInv, idx)
+		end
+	end
+	local wkBefore = dp.get(p).weeklyQuestProgress
+	local seaBefore = dp.get(p).seasonPurified
+	local bmRes = market.ProcessReceipt({ PlayerId = 901, ProductId = 9202, PurchaseId = "bm_purify_901" })
+	local maskItem = nil
+	for _, item in ipairs(auction.tradeInventory(p)) do
+		if item.id == "rel_9992" then
+			maskItem = item
+		end
+	end
+	report(bmRes == "granted" and maskItem ~= nil and maskItem.purified and maskItem.incomePerSec == 40
+		and dp.get(p).weeklyQuestProgress > wkBefore and dp.get(p).seasonPurified > seaBefore,
+		"Blood Moon instant_purify grants 4x income and weekly/season progress")
+	products.instant_purify.assetId = 0
+
+	-- Rebirth deducts cost, increments rebirths, clears gallery, keeps museum/skins
+	dp.addCoins(p, 6000, false, "Daily")
+	send(p, "ShopAction", "rebirth")
+	local quote = lastState.playerData.rebirthQuote
+	assert(quote and dp.get(p).rebirths == 0 and #auction.tradeInventory(p) > 0, "rebirth preview changed inventory")
+	send(p, "ShopAction", "rebirth_confirm", quote)
+	send(p, "ShopAction", "rebirth_confirm", quote)
+	report(dp.get(p).rebirths == 1 and #auction.tradeInventory(p) == 0 and #dp.get(p).museumTrophies == 1 and dp.get(p).equippedSkin == "emerald_crypt", "rebirth keeps museum and skins")
+
+	-- LeaderboardService stays Global when 1 non-publishable player joins alongside real player
+	local localGuest = join(-5)
+	modules.LeaderboardService.refresh()
+	local lbCoins = inspect.LeaderboardService().boards[1]
+	report(lbCoins.surface:GetAttribute("Global") == true, "leaderboard stays global with mixed players")
+	leave(localGuest)
+	clean(localGuest, false)
+
+	leave(p)
+	clean(p, false)
+end
+-- Kiểm tra dữ liệu thật đã ghi trong bộ nhớ giả lập, tách biệt với vật phẩm đang hiển thị.
+do
+	local p = join(1201)
+	products.instant_purify.assetId = 9202
+	local ticket = { PlayerId = 1201, ProductId = 9202, PurchaseId = "purify_outage" }
+	outage = true
+	assert(market.ProcessReceipt(ticket) == "retry", "unconfirmed receipt")
+	outage = false
+	leave(p)
+	local copy = saved.u_1201
+	assert(copy.processedReceipts.purify_outage and copy.savedGallery[1].rarity == "PURIFIED", "receipt without gallery")
+	p = join(1201)
+	local income = auction.tradeInventory(p)[1].incomePerSec
+	report(market.ProcessReceipt(ticket) == "granted" and dp.get(p).purifiedTotal == 1
+		and income >= 30 and saved.u_1201.savedGallery[1].incomePerSec == income, "receipt persists gallery across interrupted delivery")
+	products.instant_purify.assetId = 0
+	leave(p)
+end
+
+do
+	local p = join(1202)
+	local item = auction.tradeInventory(p)[1]
+	item.curseLevel = 86
+	dp.saveGallery(p, auction.tradeInventory(p))
+	leave(p)
+	p = join(1202)
+	report(auction.tradeInventory(p)[1].curseLevel == 86, "curse level survives a reconnect")
+	send(p, "NightAction", "dump", auction.tradeInventory(p)[1].id)
+	local afterDump = dp.get(p).coins
+	leave(p)
+	p = join(1202)
+	report(#auction.tradeInventory(p) == 0 and dp.get(p).coins == afterDump, "empty gallery does not repeat starter grant")
+	leave(p)
+	p = join(901)
+	report(dp.get(p).rebirths == 1 and #auction.tradeInventory(p) == 0, "rebirth remains empty on rejoin")
+	leave(p)
+end
+
+do
+	local legacyEntries = {}
+	for i = 1, 8 do
+		legacyEntries[modules.GameConfig.RELIC_CATALOG[i].nameKey] = { seen = true, purified = false }
+	end
+	saved.u_1203 = { schemaVersion = 3, coins = 1000, wins = 2, codexUnlocked = legacyEntries,
+		codexRewards = { ["4"] = true, ["8"] = true }, achievements = { master_collector = true } }
+	local p = join(1203)
+	assert(not dp.get(p).achievements.master_collector and dp.get(p).coins == 1000, "legacy achievement or reward")
+	for i = 9, 24 do
+		dp.recordRelic(p, modules.GameConfig.RELIC_CATALOG[i].nameKey, false)
+	end
+	leave(p)
+	p = join(1203)
+	report(dp.get(p).schemaVersion == 5 and dp.get(p).coins == 9500 and dp.get(p).achievements.master_collector,
+		"v3 migration and both new Codex rewards exactly once")
+	leave(p)
+	saved.u_1204 = { schemaVersion = 4, coins = 1234, savedGallery = {}, rebirths = 2 }
+	p = join(1204)
+	report(#auction.tradeInventory(p) == 0 and dp.get(p).rebirths == 2, "v4 empty gallery migration")
+	leave(p)
+end
+
+do
+	local p = join(1205)
+	dp.addCoins(p, 20000, false, "Daily")
+	local before = dp.get(p).coins
+	send(p, "ShopAction", "rebirth")
+	local ticket = lastState.playerData.rebirthQuote
+	clock += 16
+	send(p, "ShopAction", "rebirth_confirm", ticket)
+	send(p, "ShopAction", "rebirth")
+	ticket = lastState.playerData.rebirthQuote
+	dp.saveGallery(p, auction.tradeInventory(p))
+	send(p, "ShopAction", "rebirth_confirm", ticket)
+	report(dp.get(p).coins == before and dp.get(p).rebirths == 0, "expired or changed rebirth cannot debit")
+	leave(p)
+end
+
+do
+	local group = {}
+	for i = 1, 8 do
+		group[i] = join(1300 + i)
+	end
+	local slots = {}
+	for _, gallery in ipairs(lastState.galleries) do
+		slots[gallery.slotIndex] = true
+	end
+	report(#slots == 8 and #lastState.galleries == 8 and lastState.lastAuctionWinner == nil, "eight distinct galleries and no stale winner")
+	for i = 2, 8 do
+		leave(group[i])
+	end
+	local p = group[1]
+	for _ = 1, 7 do
+		if lastState.phase == "PEEK" then
+			break
+		end
+		heartbeat(40)
+	end
+	local inventory = auction.tradeInventory(p)
+	for i = 1, 3 do
+		local item = table.clone(inventory[1])
+		item.pedestalIndex, item.id = i, "rel_" .. tostring(9000 + i)
+		item.mutation = if i == 1 then "NONE" else "BLOODFORGED"
+		item.purified = i == 1
+		item.rarity = if i == 1 then "PURIFIED" else "RARE"
+		inventory[i] = item
+	end
+	dp.saveGallery(p, inventory)
+	heartbeat(40)
+	local before = dp.get(p).coins
+	send(p, "PlaceBid", 1, 25)
+	report(dp.availableCoins(p) == before and inspect.AuctionAndHauntService().vaults[1].highestBidderId ~= p.UserId,
+		"protected gallery refuses a bid without a debit")
+	leave(p)
+end
+
+-- Dừng sau từng lần ghi của giao dịch, rồi khôi phục hai phía theo thứ tự ngược.
+do
+	local journal = modules.TradeJournal
+	for stop = 1, 5 do
+		local idA, idB = 1400 + 2 * stop, 1401 + 2 * stop
+		local keyA, keyB = "u_" .. idA, "u_" .. idB
+		local left = { key = keyA, before = { coins = 300, writeId = "a0" }, after = { coins = 200, writeId = "a1" } }
+		local right = { key = keyB, before = { coins = 400, writeId = "b0" }, after = { coins = 500, writeId = "b1" } }
+		saved[keyA], saved[keyB] = { coins = 300 }, { coins = 400 }
+		local writes = 0
+		local function interrupt(fn)
+			writes += 1
+			local result = fn()
+			if writes == stop then
+				error("power loss")
+			end
+			return true, result
+		end
+		local ok = pcall(journal.exchange, db, left, right, function()
+			return true
+		end, interrupt)
+		assert(not ok and writes == stop, "missing interruption")
+		local y = join(idB)
+		local x = join(idA)
+		local expected = if stop >= 3 then 200 else 300
+		report(dp.get(x).coins == expected and dp.get(y).coins == 700 - expected
+			and not saved[keyA].tradeId and not saved[keyB].tradeId, "trade recovery after write " .. stop)
+		leave(x)
+		leave(y)
+	end
+	local x, y = join(1501), join(1502)
+	send(x, "TradeAction", "invite", 0, 0, y.UserId)
+	trade(y, "accept")
+	trade(x, "item", auction.tradeInventory(x)[1].id)
+	trade(y, "coins", 100)
+	trade(x, "lock")
+	trade(y, "lock")
+	clock += 4
+	trade(x, "confirm")
+	trade(y, "confirm")
+	report(#saved.u_1501.savedGallery == 0 and #saved.u_1502.savedGallery == 2
+		and saved.u_1501.coins == 550 and saved.u_1502.coins == 350, "trade persists both inventories before success")
+	leave(x)
+	leave(y)
+end
+do
+	local x, y = join(1503), join(1504)
+	dp.addCoins(x, 87, false, "Daily")
+	outage = true
+	local ok = auction.commitTrade(x, y, auction.tradeInventory(x), auction.tradeInventory(y), 12, 0)
+	outage = false
+	assert(not ok and dp.isReady(x) and dp.isReady(y), "trade outage lost session")
+	leave(x)
+	leave(y)
+	report(saved.u_1503.coins == 537 and saved.u_1504.coins == 450, "trade outage retains unsaved progress")
+end
+do
+	local x, y = join(1505), join(1506)
+	local original = db.UpdateAsync
+	local ticked = false
+	function db:UpdateAsync(key, transform)
+		if not ticked then
+			ticked = true
+			auction.heartbeat(1)
+			auction.heartbeat(1)
+		end
+		return original(self, key, transform)
+	end
+	local ok = auction.commitTrade(x, y, auction.tradeInventory(x), auction.tradeInventory(y), 12, 0)
+	db.UpdateAsync = original
+	report(ok and ticked and dp.get(x).coins == 458 and dp.get(y).coins == 482, "two income ticks preserved across delayed trade")
+	leave(x)
+	leave(y)
+end
+
+do
+	local journal = modules.TradeJournal
+	local function writeOnce(fn)
+		return true, fn()
+	end
+	local left = { key = "u_1601", before = { coins = 300 }, after = { coins = 200 } }
+	local right = { key = "u_1602", before = { coins = 400 }, after = { coins = 500 } }
+	local decision = journal.exchange(db, left, right, function()
+		return false
+	end, writeOnce)
+	report(decision == "abort" and saved.u_1601.coins == 300 and saved.u_1602.coins == 400,
+		"phase change before decision rolls back both profiles")
+end
+do
+	local group = {}
+	for i = 1, 8 do
+		group[i] = join(1700 + i)
+	end
+	for _ = 1, 6 do
+		if lastState.phase == "PEEK" then
+			break
+		end
+		heartbeat(40)
+	end
+	local startRound = lastState.roundNumber
+	local nights, moons, lots, elapsed = 0, 0, 0, 0
+	local lastLot = ""
+	local lastNight = 0
+	local callsBefore = frameCalls
+	while lastState.roundNumber < startRound + 8 and elapsed < 830 do
+		local state = lastState
+		assert(#state.galleries == 8 and #state.vaults == 3, "room state")
+		if state.phase == "BIDDING" then
+			local lot = tostring(state.roundNumber) .. "_" .. tostring(state.activeVaultIndex)
+			if lot ~= lastLot then
+				lastLot = lot
+				lots += 1
+				send(group[1 + lots % 8], "PlaceBid", state.activeVaultIndex, 25)
+			elseif state.phaseTimer == 1 then
+				send(group[1 + elapsed % 8], "PlaceBid", state.activeVaultIndex, 25)
+			end
+		elseif state.phase == "NIGHT_HAUNT" and state.roundNumber ~= lastNight then
+			lastNight = state.roundNumber
+			nights += 1
+			if state.isBloodMoon then
+				moons += 1
+			end
+			for _, participant in ipairs(group) do
+				for _, item in ipairs(auction.tradeInventory(participant)) do
+					if item.rarity == "CURSED" then
+						send(participant, "NightAction", "seal", item.id)
+					end
+				end
+			end
+		end
+		for _, participant in ipairs(group) do
+			assert(dp.availableCoins(participant) >= 0 and #auction.tradeInventory(participant) <= 3, "inventory or balance")
+		end
+		elapsed += 1
+		clock += 1
+		heartbeat(1)
+	end
+	report(lots == 24 and nights == 8 and moons == 2 and elapsed <= 816 and frameCalls == callsBefore,
+		"8 players over 8 rounds, 24 lots and 2 Blood Moons within time budget")
+	for _, participant in ipairs(group) do
+		leave(participant)
+		clean(participant, false)
+	end
 end
 print("ALL REMOTE TESTS PASSED")

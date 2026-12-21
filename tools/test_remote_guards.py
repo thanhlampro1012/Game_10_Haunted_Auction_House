@@ -14,7 +14,7 @@ SOURCE = ROOT / "src"
 TEST = ROOT / "tools/tests/remote_guard.luau"
 MODULES = {
     "shared": ("GameTypes", "GameConfig", "RemoteNames", "Localization", "MonetizationConfig"),
-    "server": ("SecurityGuard", "TelemetryService", "BadgeAndCodexService", "DataProfileService", "MonetizationService",
+    "server": ("SecurityGuard", "TelemetryService", "BadgeAndCodexService", "TradeJournal", "DataProfileService", "MonetizationService",
                "LeaderboardService", "AuctionAndHauntService", "TradeService"),
 }
 
@@ -24,7 +24,7 @@ PROBES = {
     "TelemetryService": "income",
     "DataProfileService": "sessions,dirtyFlags",
     "MonetizationService": "ownedPassCache",
-    "TradeService": "sessions,inviteAfter",
+    "TradeService": "sessions,inviteAfter,tradingAllowed",
     "AuctionAndHauntService": "playerRelics,playerSanity,playerGallerySlot,playerLang,introThrough,bloodMoonSurvivors,vaults",
     "LeaderboardService": "names,boards",
 }

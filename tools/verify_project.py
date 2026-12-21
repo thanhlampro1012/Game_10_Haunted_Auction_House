@@ -26,7 +26,9 @@ REQUIRED_FILES = [
     "src/server/MonetizationService.luau", "src/server/AuctionAndHauntService.luau", "src/server/init.server.luau",
     "src/client/EffectsAndAudioController.luau", "src/client/HudController.luau", "src/client/init.client.luau",
     "src/server/BadgeAndCodexService.luau", "src/server/TradeService.luau", "src/server/LeaderboardService.luau",
+    "src/server/TradeJournal.luau",
     "src/client/CodexPanel.luau", "src/client/TradePanel.luau", "src/client/OnboardingGuide.luau",
+    "src/client/RelicModelBuilder.luau", "src/client/WorldAnimator.luau",
     "src/server/TelemetryService.luau", "GO_LIVE.md",
     "tools/test_remote_guards.py", "tools/tests/remote_guard.luau",
     "tools/build_roblox_artifacts.py", "tools/verify_project.py",
@@ -83,12 +85,13 @@ def check_map(tree: ET.ElementTree) -> None:
     for i, x in enumerate((-16, 0, 16), 1):
         positions[f"Vault_{i}"] = (x, 6.5, -24)
         positions[f"VaultBeacon_{i}"] = (x, 9.7, -19.9)
-    for g, x in enumerate((-24, -8, 8, 24), 1):
-        positions[f"GalleryBase_{g}"] = (x, 0.2, 16)
+    galleries = ((-24, 16), (-8, 16), (8, 16), (24, 16), (-24, 2), (24, 2), (-24, 29), (24, 29))
+    for g, (x, z) in enumerate(galleries, 1):
+        positions[f"GalleryBase_{g}"] = (x, 0.2, z)
         for p in range(1, 4):
             offset = (p - 2) * 3.5
-            positions[f"Pedestal_{g}_{p}"] = (x + offset, 1.4, 16)
-            positions[f"RelicOrb_{g}_{p}"] = (x + offset, 3.4, 16)
+            positions[f"Pedestal_{g}_{p}"] = (x + offset, 1.4, z)
+            positions[f"RelicOrb_{g}_{p}"] = (x + offset, 3.4, z)
     for name, expected in positions.items():
         cls = "SpawnLocation" if name == "AuctionSpawn" else "Part"
         assert name in parts and parts[name].get("class") == cls, name
@@ -96,10 +99,10 @@ def check_map(tree: ET.ElementTree) -> None:
         assert frame is not None and tuple(float(frame.findtext(k)) for k in "XYZ") == expected, name
     config = (ROOT / "src/shared/GameConfig.luau").read_text(encoding="utf-8")
     assert 'MAP_FOLDER_NAME = "HauntedAuctionMap"' in config
-    for group, xs, y, z in (("VAULT_POSITIONS", (-16, 0, 16), 4.5, -24),
-                            ("GALLERY_ORIGINS", (-24, -8, 8, 24), 0.5, 16)):
-        block = config.split(group + " = {", 1)[1].split("}", 1)[0]
-        assert re.findall(r"Vector3\.new\(([^)]+)\)", block) == [f"{x}, {y}, {z}" for x in xs], group
+    vault_block = config.split("VAULT_POSITIONS = {", 1)[1].split("}", 1)[0]
+    assert re.findall(r"Vector3\.new\(([^)]+)\)", vault_block) == [f"{x}, 4.5, -24" for x in (-16, 0, 16)], "VAULT_POSITIONS"
+    gallery_block = config.split("GALLERY_ORIGINS = {", 1)[1].split("}", 1)[0]
+    assert re.findall(r"Vector3\.new\(([^)]+)\)", gallery_block) == [f"{x}, 0.5, {z}" for x, z in galleries], "GALLERY_ORIGINS"
     assert "SEALING_ALTAR_POS = Vector3.new(0, 1.5, 2)" in config
     for path in ("src/server/MapBuilder.luau", "STUDIO_COMMAND_BAR_BUILD_MAP.luau"):
         code = (ROOT / path).read_text(encoding="utf-8")
@@ -110,9 +113,9 @@ def check_map(tree: ET.ElementTree) -> None:
                     "altarPos.X, 0.75, altarPos.Z", "altarPos.X, 1.65, altarPos.Z", "gPos.X, 0.2, gPos.Z",
                     "gPos.X + offsetX, 1.4, gPos.Z", "gPos.X + offsetX, 3.4, gPos.Z")
                    if path.startswith("src/") else
-                   ("vaultXs = { -16, 0, 16 }", "galleryXs = { -24, -8, 8, 24 }", "vx, 6.5, -24",
-                    "vx, 9.7, -19.9", "0, 0.75, 2", "0, 1.65, 2", "gx, 0.2, 16",
-                    "gx + ox, 1.4, 16", "gx + ox, 3.4, 16"))
+                   ("vaultXs = { -16, 0, 16 }", "galleryOrigins = {", "vx, 6.5, -24",
+                    "vx, 9.7, -19.9", "0, 0.75, 2", "0, 1.65, 2", "gp.X, 0.2, gp.Z",
+                    "gp.X + ox, 1.4, gp.Z", "gp.X + ox, 3.4, gp.Z"))
         for expr in (*vectors, "for pIdx = 1, 3 do", "(pIdx - 2) * 3.5"):
             assert expr in code, f"{path} missing {expr}"
         assert "spawn.Neutral = true" in code and "spawn.Position = Vector3.new(0, 0.5, 29)" in code
@@ -192,8 +195,13 @@ def check_heartbeat(server: dict[str, str]) -> None:
 def check_progress_and_trade(server: dict[str, str]) -> None:
     config = (ROOT / "src/shared/GameConfig.luau").read_text(encoding="utf-8")
     relics = re.findall(r'nameKey = "(relic_\w+)"', config)
-    assert len(set(relics)) == len(relics) == 8
-    assert re.findall(r"required = (\d+), coins = (\d+)", config) == [("4", "300"), ("8", "1000")]
+    assert len(set(relics)) == len(relics) == 24
+    models = (ROOT / "src/client/RelicModelBuilder.luau").read_text(encoding="utf-8")
+    shapes = re.findall(r'if key == "(relic_\w+)" then\s+return \{(.*?)\n\t\t\}', models, re.S)
+    assert sorted(key for key, _ in shapes) == sorted(relics), "Missing relic model"
+    assert len(set(body for _, body in shapes)) == len(relics), "Duplicate relic geometry"
+    assert all(2 <= body.count("size =") <= 5 for _, body in shapes), "Mobile relic part budget"
+    assert re.findall(r"required = (\d+), coins = (\d+)", config) == [("4", "300"), ("8", "1000"), ("16", "2500"), ("24", "6000")]
     keys = re.findall(r'key = "(\w+)", badgeId = \d+', config)
     assert len(keys) == 6 and set(keys) == {"first_win", "first_seal", "exorcist_10",
                                             "blood_moon_survivor", "coin_tycoon", "master_collector"}
@@ -202,6 +210,11 @@ def check_progress_and_trade(server: dict[str, str]) -> None:
     assert re.search(r"not profile\.codexRewards\[key\] then.*?profile\.codexRewards\[key\] = true\s+profile\.coins \+= tier\.coins", badge, re.S)
     assert "BadgeAndCodexService.record(" in server["DataProfileService"]
     trade = server["TradeService"]
+    assert "TradeService.loadPolicy(player)" in server["init.server"]
+    assert "PolicyService:GetPolicyInfoForPlayerAsync(player)" in trade
+    assert "policy.IsPaidItemTradingAllowed" in trade and "tradingAllowed[player] = nil" in trade
+    assert "not tradingAllowed[player] or not tradingAllowed[target]" in trade
+    assert "not tradingAllowed[s.a] or not tradingAllowed[s.b]" in trade
     for token in ("if Auction.isTradeOpen() then", "if not Auction.isTradeOpen() then", "not check(s, now)",
                   "revision ~= s.revision", "now + 3, 3", "now < readyAt", "left.confirmed and right.confirmed",
                   "GameConfig.MAX_RELICS_PER_PLAYER", "Auction.commitTrade("):
@@ -314,7 +327,10 @@ def main() -> None:
     dp = (ROOT / "src/server/DataProfileService.luau").read_text(encoding="utf-8")
     for field in ("tbl.upgrades", "tbl.redeemedCodes", "tbl.lastDailyDay", "tbl.dailyQuestProgress",
                   "tbl.codexUnlocked", "tbl.achievements", "tbl.codexRewards", "tbl.processedReceipts",
-                  "tbl.receiptOrder", "tbl.onboardingCompleted", "tbl.onboardingStep"):
+                  "tbl.receiptOrder", "tbl.onboardingCompleted", "tbl.onboardingStep",
+                  "tbl.savedGallery", "tbl.rebirths", "tbl.museumTrophies", "tbl.unlockedSkins",
+                  "tbl.equippedSkin", "tbl.weeklyQuestProgress", "tbl.seasonPurified",
+                  "tbl.starterRelicGranted", "entry.curseLevel"):
         assert field in dp, f"DataProfileService missing load for {field}"
     print("[PASS] 5/12 Full DataStore restore verified")
 
@@ -347,6 +363,8 @@ def main() -> None:
     assert not (used - defined), f"Missing localization keys: {used - defined}"
     hud = (ROOT / "src/client/HudController.luau").read_text(encoding="utf-8")
     assert "helpModal" in hud and "addTextLimit" in hud
+    assert "MarketplaceService:GetProductInfoAsync(" in hud and "spec.priceRobux" not in hud
+    assert "Enum.InfoType.GamePass" in hud and "Enum.InfoType.Product" in hud
     print(f"[PASS] 7/12 EN/VI keys & format arguments ({len(defined)} pairs), Help Modal & TextSizeConstraints")
 
     # 8/12 Gameplay invariants

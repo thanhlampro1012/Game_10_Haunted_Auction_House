@@ -9,16 +9,20 @@ local Debris = game:GetService("Debris")
 local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local SoundService = game:GetService("SoundService")
+local TweenService = game:GetService("TweenService")
 local UserInputService = game:GetService("UserInputService")
 local Workspace = game:GetService("Workspace")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local GameConfig = require(Shared:WaitForChild("GameConfig"))
 local GameTypes = require(Shared:WaitForChild("GameTypes"))
+local RelicModelBuilder = require(script.Parent:WaitForChild("RelicModelBuilder"))
 
 local EffectsAndAudioController = {}
 
 local sfxEnabled = true
+local bgmEnabled = true
+local currentMood = ""
 local reduceMotion = false
 local focusBinding = "HauntedAuctionLotFocus"
 local focusing = false
@@ -48,9 +52,63 @@ local sounds = {
 	coins = sound("CoinGain", "9125509503", 0.28),
 	shatter = sound("CurseBreak", "9114592102", 0.3),
 }
+-- Khi chưa upload nhạc riêng, giữ nền âm thanh cũ ở mức nhỏ.
+local hasScore = GameConfig.BGM_ASSET_ID > 0
+local bgm = sound("AuctionBGM", if hasScore then tostring(GameConfig.BGM_ASSET_ID) else "9116394545", 0, true)
+local bgmTween: Tween? = nil
 task.defer(function()
-	ContentProvider:PreloadAsync(preload)
+	pcall(function()
+		ContentProvider:PreloadAsync(preload)
+	end)
 end)
+
+local function syncBgmMood(state: GameTypes.StatePayload)
+	local mood = if state.isBloodMoon then "BLOOD" elseif state.phase == "NIGHT_HAUNT" then "NIGHT" else "DAY"
+	if mood == currentMood then
+		return
+	end
+	currentMood = mood
+	if not bgmEnabled then
+		bgm:Stop()
+		return
+	end
+	local targetVol = if mood == "BLOOD" then 0.09 elseif mood == "NIGHT" then 0.07 else 0.04
+	local targetSpeed = if mood == "BLOOD" then 0.24 elseif mood == "NIGHT" then 0.30 else 0.42
+	if hasScore then
+		targetVol = if mood == "BLOOD" then 0.18 elseif mood == "NIGHT" then 0.14 else 0.1
+		targetSpeed = if mood == "BLOOD" then 0.84 elseif mood == "NIGHT" then 0.94 else 1
+	end
+	if not bgm.IsPlaying then
+		bgm.Volume = 0
+		bgm.PlaybackSpeed = targetSpeed
+		bgm:Play()
+	end
+	if bgmTween then
+		bgmTween:Cancel()
+	end
+	bgmTween = TweenService:Create(bgm, TweenInfo.new(1.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {
+		Volume = targetVol,
+		PlaybackSpeed = targetSpeed,
+	})
+	if bgmTween then
+		bgmTween:Play()
+	end
+end
+
+function EffectsAndAudioController.setBgmEnabled(enabled: boolean)
+	bgmEnabled = enabled
+	currentMood = ""
+	if bgmTween then
+		bgmTween:Cancel()
+	end
+	if not enabled then
+		bgm:Stop()
+	end
+end
+
+function EffectsAndAudioController.isBgmEnabled(): boolean
+	return bgmEnabled
+end
 
 local function play(audio: Sound, speed: number?)
 	if not sfxEnabled then
@@ -142,7 +200,7 @@ end)
 function EffectsAndAudioController.setSfxEnabled(enabled: boolean)
 	sfxEnabled = enabled
 	if not enabled then
-		for _, audio in ipairs(preload) do
+		for _, audio in pairs(sounds) do
 			audio:Stop()
 		end
 	elseif danger then
@@ -158,7 +216,7 @@ function EffectsAndAudioController.isReduceMotion(): boolean
 	return reduceMotion or GuiService.ReducedMotionEnabled
 end
 
-type OrbMotion = { origin: CFrame, offset: number, face: SurfaceGui }
+type OrbMotion = { origin: CFrame, offset: number, face: SurfaceGui, lastFrame: number }
 local moving: { [BasePart]: OrbMotion } = {}
 local night = false
 local motionConnection: RBXScriptConnection? = nil
@@ -221,6 +279,7 @@ end
 local function releaseOrb(orb: BasePart, motion: OrbMotion)
 	if orb.Parent then
 		orb.CFrame = motion.origin
+		RelicModelBuilder.syncTransform(orb)
 	end
 	motion.face:Destroy()
 	moving[orb] = nil
@@ -249,11 +308,19 @@ local function animateNight()
 	local character = Players.LocalPlayer.Character
 	local root = character and character:FindFirstChild("HumanoidRootPart")
 	local now = os.clock()
+	local camera = Workspace.CurrentCamera
 	for orb, motion in pairs(moving) do
 		if not orb.Parent or orb:GetAttribute("RelicState") ~= "CURSED" then
 			releaseOrb(orb, motion)
 			continue
 		end
+		if camera then
+			local delta = motion.origin.Position - camera.CFrame.Position
+			if camera.CFrame.LookVector:Dot(delta) < -2 or (delta.Magnitude > 32 and now - motion.lastFrame < 1 / 15) then
+				continue
+			end
+		end
+		motion.lastFrame = now
 		local t = now + motion.offset
 		local pos = motion.origin.Position + Vector3.new(
 			0.12 * math.sin(t * 1.37), 0.42 + 0.22 * math.sin(t * 2.05) + 0.07 * math.sin(t * 3.31),
@@ -264,10 +331,12 @@ local function animateNight()
 			local delta = target - pos
 			if delta.X * delta.X + delta.Z * delta.Z > 0.001 then
 				orb.CFrame = CFrame.lookAt(pos, target)
+				RelicModelBuilder.syncTransform(orb)
 				continue
 			end
 		end
 		orb.CFrame = motion.origin + (pos - motion.origin.Position)
+		RelicModelBuilder.syncTransform(orb)
 	end
 	local light = lamp
 	if light and light.Parent then
@@ -284,7 +353,7 @@ function EffectsAndAudioController.trackOrb(orb: BasePart, cursed: boolean, slot
 			releaseOrb(orb, motion)
 		end
 	elseif not motion then
-		moving[orb] = { origin = orb.CFrame, offset = slot * 1.71, face = makeEyes(orb) }
+		moving[orb] = { origin = orb.CFrame, offset = slot * 1.71, face = makeEyes(orb), lastFrame = 0 }
 	end
 end
 
@@ -359,6 +428,9 @@ local function playSealEffect(effect: GameTypes.SealEffect)
 	Debris:AddItem(source, SEAL_DURATION)
 	Debris:AddItem(target, SEAL_DURATION)
 
+	local skin = GameConfig.getSkinSpec(effect.skinId)
+	local c0 = Color3.fromRGB(skin.sealA[1], skin.sealA[2], skin.sealA[3])
+	local c1 = Color3.fromRGB(skin.sealB[1], skin.sealB[2], skin.sealB[3])
 	local beam = Instance.new("Beam")
 	beam.Name = "SealEnergy"
 	beam.Attachment0 = source
@@ -371,7 +443,7 @@ local function playSealEffect(effect: GameTypes.SealEffect)
 	beam.CurveSize1 = -2.5
 	beam.Width0 = if reduced then 0.11 else 0.35
 	beam.Width1 = if reduced then 0.11 else 0.18
-	beam.Color = ColorSequence.new(Color3.fromRGB(35, 106, 255), Color3.fromRGB(128, 239, 255))
+	beam.Color = ColorSequence.new(c0, c1)
 	beam.Transparency = NumberSequence.new(if reduced then 0.48 else 0.06)
 	beam.Parent = source
 	if reduced then
@@ -383,7 +455,7 @@ local function playSealEffect(effect: GameTypes.SealEffect)
 	burst.Enabled = false
 	burst.Rate = 0
 	burst.Texture = "rbxasset://textures/particles/sparkles_main.dds"
-	burst.Color = ColorSequence.new(Color3.fromRGB(205, 249, 255), Color3.fromRGB(40, 115, 255))
+	burst.Color = ColorSequence.new(c1, c0)
 	burst.Size = NumberSequence.new(0.48, 0)
 	burst.Transparency = NumberSequence.new(0.05, 1)
 	burst.LightEmission = 1
@@ -414,6 +486,7 @@ local function playSealEffect(effect: GameTypes.SealEffect)
 end
 
 function EffectsAndAudioController.syncState(state: GameTypes.StatePayload, previous: GameTypes.StatePayload?)
+	syncBgmMood(state)
 	updateNight(state)
 	if state.phase == "NIGHT_HAUNT" and state.sealEffect then
 		playSealEffect(state.sealEffect)
@@ -505,7 +578,7 @@ function EffectsAndAudioController.focusVault(vault: BasePart?)
 	end)
 end
 
-function EffectsAndAudioController.playUvScan(beacon: BasePart?)
+function EffectsAndAudioController.playUvScan(beacon: BasePart?, skinId: string?)
 	play(sounds.scan)
 	if not beacon or EffectsAndAudioController.isReduceMotion() then
 		return
@@ -521,6 +594,7 @@ function EffectsAndAudioController.playUvScan(beacon: BasePart?)
 	left.Parent = beacon
 	right.Parent = beacon
 
+	local skin = GameConfig.getSkinSpec(skinId)
 	local beam = Instance.new("Beam")
 	beam.Name = "UVSweep"
 	beam.Attachment0 = left
@@ -528,7 +602,10 @@ function EffectsAndAudioController.playUvScan(beacon: BasePart?)
 	beam.FaceCamera = true
 	beam.LightEmission = 0.85
 	beam.LightInfluence = 0
-	beam.Color = ColorSequence.new(Color3.fromRGB(145, 48, 255), Color3.fromRGB(226, 147, 255))
+	beam.Color = ColorSequence.new(
+		Color3.fromRGB(skin.uvA[1], skin.uvA[2], skin.uvA[3]),
+		Color3.fromRGB(skin.uvB[1], skin.uvB[2], skin.uvB[3])
+	)
 	beam.Transparency = NumberSequence.new(0.06)
 	beam.Width0 = 0.24
 	beam.Width1 = 0.24

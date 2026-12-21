@@ -9,7 +9,6 @@ local GameTypes = require(Shared:WaitForChild("GameTypes"))
 local Localization = require(Shared:WaitForChild("Localization"))
 
 local OnboardingGuide = {}
-local STEP_SECONDS = 10
 
 local function hint(state: GameTypes.StatePayload, lang: Localization.Lang): (string?, string?)
 	local data = state.playerData
@@ -108,15 +107,10 @@ function OnboardingGuide.mount(topBar: Frame)
 		origin, destination = start, finish
 	end
 
-	local lastStep, lastRound, untilTime = 0, 0, 0
 	return function(state: GameTypes.StatePayload, lang: Localization.Lang, reduced: boolean)
-		local step = state.playerData.onboardingStep
 		local name, text = hint(state, lang)
-		if step and name and (step ~= lastStep or state.roundNumber ~= lastRound) then
-			lastStep, lastRound = step, state.roundNumber
-			untilTime = os.clock() + STEP_SECONDS
-		end
-		banner.Visible = name ~= nil and os.clock() < untilTime
+		-- Giữ hướng dẫn hiện suốt pha tương ứng cho tới khi người chơi hoàn thành bước đó.
+		banner.Visible = name ~= nil
 		if banner.Visible and text then
 			banner.Text = text
 		end
