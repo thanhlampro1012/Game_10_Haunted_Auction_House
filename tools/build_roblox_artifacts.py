@@ -213,9 +213,9 @@ def sync_hall_decor(parts: list[Ornament]) -> None:
     command = bar.read_text(encoding="utf-8")
     synced = replace_block(command, start, end, helper)
     if updated != source:
-        builder.write_text(updated, encoding="utf-8")
+        builder.write_text(updated, encoding="utf-8", newline="\n")
     if synced != command:
-        bar.write_text(synced, encoding="utf-8")
+        bar.write_text(synced, encoding="utf-8", newline="\n")
 
 
 def ornament_children(ref: RefGen, part: Ornament) -> str:
@@ -416,7 +416,7 @@ def main() -> None:
   </Item>
 </roblox>
 """
-    RBXLX_OUT.write_text(rbxlx, encoding="utf-8")
+    RBXLX_OUT.write_text(rbxlx, encoding="utf-8", newline="\n")
 
     ref2 = RefGen()
     sh2, sv2, cl2 = build_code_sections(ref2)
@@ -428,7 +428,7 @@ def main() -> None:
 {sh2}{sv2}{cl2}  </Item>
 </roblox>
 """
-    RBXMX_OUT.write_text(rbxmx, encoding="utf-8")
+    RBXMX_OUT.write_text(rbxmx, encoding="utf-8", newline="\n")
 
     sourcemap = {
         "name": PROJECT_NAME,
