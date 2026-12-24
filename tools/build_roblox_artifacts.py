@@ -478,7 +478,7 @@ def main() -> None:
             },
         ],
     }
-    SOURCEMAP_OUT.write_text(json.dumps(sourcemap, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    SOURCEMAP_OUT.write_text(json.dumps(sourcemap, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n")
     print(f"[OK] Built {RBXLX_OUT.name} ({RBXLX_OUT.stat().st_size / 1024:.1f} KB), {RBXMX_OUT.name}, sourcemap.json")
 
 
