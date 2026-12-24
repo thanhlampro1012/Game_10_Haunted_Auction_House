@@ -23,6 +23,8 @@ local OnboardingGuide = require(script.Parent:WaitForChild("OnboardingGuide"))
 local CodexPanel = require(script.Parent:WaitForChild("CodexPanel"))
 local RelicModelBuilder = require(script.Parent:WaitForChild("RelicModelBuilder"))
 local WorldAnimator = require(script.Parent:WaitForChild("WorldAnimator"))
+local HudLayout = require(script.Parent:WaitForChild("HudLayout"))
+local WaypointController = require(script.Parent:WaitForChild("WaypointController"))
 
 type StatePayload = GameTypes.StatePayload
 type Lang = Localization.Lang
@@ -184,6 +186,71 @@ local function createRelicMarker(orb: BasePart, title: string, state: string, si
 	return { gui = gui, signature = signature, pulse = pulse }
 end
 
+local function mkBeamSkinViewport(parent: Instance, spec: { id: string, nameKey: string, cost: number }): (ViewportFrame, Model)
+	local uvA = Color3.fromRGB(145, 48, 255)
+	local uvB = Color3.fromRGB(226, 147, 255)
+	local sealA = Color3.fromRGB(35, 106, 255)
+	local sealB = Color3.fromRGB(128, 239, 255)
+	for _, full in ipairs(GameConfig.BEAM_SKINS) do
+		if full.id == spec.id then
+			uvA = Color3.fromRGB(full.uvA[1], full.uvA[2], full.uvA[3])
+			uvB = Color3.fromRGB(full.uvB[1], full.uvB[2], full.uvB[3])
+			sealA = Color3.fromRGB(full.sealA[1], full.sealA[2], full.sealA[3])
+			sealB = Color3.fromRGB(full.sealB[1], full.sealB[2], full.sealB[3])
+			break
+		end
+	end
+
+	local vp = Instance.new("ViewportFrame")
+	vp.Name = "Preview3D_" .. spec.id
+	vp.Size = UDim2.fromOffset(52, 44)
+	vp.Position = UDim2.fromOffset(0, 2)
+	vp.BackgroundColor3 = Color3.fromRGB(12, 16, 30)
+	vp.Ambient = Color3.fromRGB(215, 220, 235)
+	vp.LightColor = Color3.fromRGB(255, 255, 255)
+	vp.LightDirection = Vector3.new(-1, -1, -1)
+	vp.BorderSizePixel = 0
+	vp.Parent = parent
+	makeCorner(vp, 8)
+	makeStroke(vp, uvB, 1.4)
+
+	local wm = Instance.new("WorldModel")
+	wm.Parent = vp
+	local model = Instance.new("Model")
+	model.Name = "BeamSkinPreview"
+
+	local function addPart(name: string, size: Vector3, col: Color3, mat: Enum.Material, offset: CFrame, ball: boolean): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = col
+		p.Material = mat
+		p.Anchored = true
+		p.CanCollide = false
+		p.CFrame = offset
+		if ball then
+			p.Shape = Enum.PartType.Ball
+		end
+		p.Parent = model
+		return p
+	end
+
+	local core = addPart("CrystalCore", Vector3.new(0.9, 0.9, 0.9), uvB, Enum.Material.Neon, CFrame.new(0, 0.08, 0), true)
+	addPart("Plinth", Vector3.new(1.15, 0.24, 1.15), Color3.fromRGB(30, 41, 59), Enum.Material.Metal, CFrame.new(0, -0.58, 0), false)
+	addPart("UvRing", Vector3.new(1.38, 0.14, 1.38), uvA, Enum.Material.Neon, CFrame.Angles(math.rad(28), 0, math.rad(20)), false)
+	addPart("SealRing", Vector3.new(1.42, 0.12, 1.42), sealB, Enum.Material.Neon, CFrame.Angles(math.rad(-26), 0, math.rad(-22)), false)
+	addPart("TopGem", Vector3.new(0.32, 0.32, 0.32), sealA, Enum.Material.Neon, CFrame.new(0, 0.68, 0), true)
+	model.PrimaryPart = core
+	model.Parent = wm
+
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 42
+	cam.CFrame = CFrame.lookAt(Vector3.new(1.8, 0.85, 2.2), Vector3.new(0, 0.05, 0))
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	return vp, model
+end
+
 function HudController.init(remotes: ClientRemotes)
 	local localPlayer = Players.LocalPlayer
 	local lang: Lang = Localization.detectLang(localPlayer.LocaleId)
@@ -239,7 +306,7 @@ function HudController.init(remotes: ClientRemotes)
 	toolbar.Parent = topBar
 	local btnLang = makeBtn(toolbar, "LangBtn", string.upper(lang), UDim2.new(0.15, -4, 1, -4), UDim2.fromOffset(2, 2), Color3.fromRGB(51, 65, 85))
 	local btnSfx = makeBtn(toolbar, "SfxBtn", Localization.t(lang, "btn_sfx_on"), UDim2.new(0.16, -4, 1, -4), UDim2.new(0.15, 2, 0, 2), Color3.fromRGB(51, 65, 85))
-	local btnHelp = makeBtn(toolbar, "HelpBtn", Localization.t(lang, "btn_help"), UDim2.new(0.14, -4, 1, -4), UDim2.new(0.31, 2, 0, 2), Color3.fromRGB(71, 85, 105))
+	local btnSettings = makeBtn(toolbar, "SettingsBtn", Localization.t(lang, "btn_settings"), UDim2.new(0.14, -4, 1, -4), UDim2.new(0.31, 2, 0, 2), Color3.fromRGB(71, 85, 105))
 	local btnShop = makeBtn(toolbar, "ShopBtn", Localization.t(lang, "btn_shop"), UDim2.new(0.24, -4, 1, -4), UDim2.new(0.45, 2, 0, 2), Color3.fromRGB(166, 86, 6))
 	local renderGuide = OnboardingGuide.mount(topBar)
 
@@ -525,8 +592,16 @@ function HudController.init(remotes: ClientRemotes)
 		end
 	end)
 	local skinButtons: { [string]: { btn: TextButton, spec: { id: string, nameKey: string, cost: number } } } = {}
+	local skinPreviewModels: { Model } = {}
 	for _, sSpec in ipairs(GameConfig.BEAM_SKINS) do
-		local sb = makeBtn(upgScroll, "Skin_" .. sSpec.id, "", UDim2.new(1, -8, 0, 44), UDim2.new(0, 0, 0, 0), Color3.fromRGB(51, 65, 85))
+		local row = Instance.new("Frame")
+		row.Name = "SkinRow_" .. sSpec.id
+		row.Size = UDim2.new(1, -8, 0, 48)
+		row.BackgroundTransparency = 1
+		row.Parent = upgScroll
+		local _vp, pModel = mkBeamSkinViewport(row, sSpec)
+		table.insert(skinPreviewModels, pModel)
+		local sb = makeBtn(row, "Skin_" .. sSpec.id, "", UDim2.new(1, -58, 0, 44), UDim2.fromOffset(58, 2), Color3.fromRGB(51, 65, 85))
 		local skinIdCopy = sSpec.id
 		sb.MouseButton1Click:Connect(function()
 			remotes.shopAction:FireServer("skin", skinIdCopy)
@@ -650,6 +725,193 @@ function HudController.init(remotes: ClientRemotes)
 		helpModal.Visible = false
 	end)
 
+	local settingsModal = Instance.new("Frame")
+	settingsModal.Name = "SettingsModal"
+	settingsModal.AnchorPoint = Vector2.new(0.5, 0.5)
+	settingsModal.Position = UDim2.fromScale(0.5, 0.5)
+	settingsModal.Size = UDim2.new(0.92, 0, 0, 320)
+	settingsModal.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	settingsModal.Visible = false
+	settingsModal.ZIndex = 12
+	settingsModal.Active = true
+	settingsModal.Parent = gui
+	makeCorner(settingsModal, 14)
+	makeStroke(settingsModal, Color3.fromRGB(56, 189, 248), 2)
+	local setMax = Instance.new("UISizeConstraint")
+	setMax.MaxSize = Vector2.new(390, 326)
+	setMax.Parent = settingsModal
+
+	local setHeader = Instance.new("TextLabel")
+	setHeader.Size = UDim2.new(0.66, 0, 0, 30)
+	setHeader.Position = UDim2.fromOffset(14, 10)
+	setHeader.BackgroundTransparency = 1
+	setHeader.TextColor3 = Color3.fromRGB(125, 211, 252)
+	setHeader.Font = Enum.Font.GothamBold
+	setHeader.TextScaled = true
+	setHeader.TextXAlignment = Enum.TextXAlignment.Left
+	setHeader.ZIndex = 13
+	setHeader.Text = Localization.t(lang, "settings_title")
+	setHeader.Parent = settingsModal
+	addTextLimit(setHeader, 11, 16)
+
+	local btnCloseSet = makeBtn(settingsModal, "CloseSettings", Localization.t(lang, "btn_close"), UDim2.new(0, 76, 0, 40), UDim2.new(1, -88, 0, 6), Color3.fromRGB(185, 28, 28))
+	btnCloseSet.ZIndex = 13
+	local btnSetLang = makeBtn(settingsModal, "SetLangBtn", "", UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 52), Color3.fromRGB(51, 65, 85))
+	btnSetLang.ZIndex = 13
+	local btnSetBgm = makeBtn(settingsModal, "SetBgmBtn", "", UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 104), Color3.fromRGB(30, 41, 59))
+	btnSetBgm.ZIndex = 13
+	local btnSetSfx = makeBtn(settingsModal, "SetSfxBtn", "", UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 156), Color3.fromRGB(30, 41, 59))
+	btnSetSfx.ZIndex = 13
+	local btnSetMotion = makeBtn(settingsModal, "SetMotionBtn", "", UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 208), Color3.fromRGB(67, 56, 202))
+	btnSetMotion.ZIndex = 13
+	local btnSetHelp = makeBtn(settingsModal, "SetHelpBtn", Localization.t(lang, "settings_help"), UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 260), Color3.fromRGB(14, 116, 144))
+	btnSetHelp.ZIndex = 13
+
+	local function refreshSettingsTexts()
+		setHeader.Text = Localization.t(lang, "settings_title")
+		btnCloseSet.Text = Localization.t(lang, "btn_close")
+		btnSetLang.Text = Localization.t(lang, "settings_lang") .. ": " .. string.upper(lang)
+		btnSetBgm.Text = Localization.t(lang, "settings_bgm") .. ": " .. tostring(math.floor(EffectsAndAudioController.getBgmVolume() * 100 + 0.5)) .. "%"
+		btnSetSfx.Text = Localization.t(lang, "settings_sfx") .. ": " .. tostring(math.floor(EffectsAndAudioController.getSfxVolume() * 100 + 0.5)) .. "%"
+		btnSetMotion.Text = Localization.t(lang, "settings_motion") .. ": " .. Localization.t(lang, if EffectsAndAudioController.isReduceMotion() then "opt_on" else "opt_off")
+		btnSetHelp.Text = Localization.t(lang, "settings_help")
+		btnSettings.Text = Localization.t(lang, "btn_settings")
+		btnSfx.Text = Localization.t(lang, if EffectsAndAudioController.isSfxEnabled() then "btn_sfx_on" else "btn_sfx_off")
+		shopBgm.Text = Localization.t(lang, if EffectsAndAudioController.isBgmEnabled() then "bgm_on" else "bgm_off")
+	end
+	refreshSettingsTexts()
+
+	local function stepVol(cur: number): number
+		if cur > 0.85 then
+			return 0.7
+		elseif cur > 0.55 then
+			return 0.4
+		elseif cur > 0.1 then
+			return 0.0
+		end
+		return 1.0
+	end
+
+	btnCloseSet.Activated:Connect(function()
+		settingsModal.Visible = false
+	end)
+	btnSetBgm.Activated:Connect(function()
+		EffectsAndAudioController.setBgmVolume(stepVol(EffectsAndAudioController.getBgmVolume()))
+		refreshSettingsTexts()
+	end)
+	btnSetSfx.Activated:Connect(function()
+		EffectsAndAudioController.setSfxVolume(stepVol(EffectsAndAudioController.getSfxVolume()))
+		EffectsAndAudioController.playClick()
+		refreshSettingsTexts()
+	end)
+	btnSetMotion.Activated:Connect(function()
+		toggleMotion()
+		refreshSettingsTexts()
+	end)
+	btnSetHelp.Activated:Connect(function()
+		settingsModal.Visible = false
+		helpModal.Visible = true
+	end)
+
+	local profileLoaded = false
+	local titleDismissed = false
+	local titleOpenedAt = os.clock()
+
+	local titleOverlay = Instance.new("Frame")
+	titleOverlay.Name = "TitleOverlay"
+	titleOverlay.Size = UDim2.fromScale(1, 1)
+	titleOverlay.BackgroundColor3 = Color3.fromRGB(10, 14, 28)
+	titleOverlay.BackgroundTransparency = 0.28
+	titleOverlay.BorderSizePixel = 0
+	titleOverlay.ZIndex = 60
+	titleOverlay.Parent = gui
+
+	local titleCard = Instance.new("Frame")
+	titleCard.Name = "TitleCard"
+	titleCard.AnchorPoint = Vector2.new(0.5, 0.5)
+	titleCard.Position = UDim2.fromScale(0.5, 0.5)
+	titleCard.Size = UDim2.new(0.9, 0, 0, 256)
+	titleCard.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	titleCard.BackgroundTransparency = 0.06
+	titleCard.ZIndex = 61
+	titleCard.Parent = titleOverlay
+	makeCorner(titleCard, 16)
+	makeStroke(titleCard, Color3.fromRGB(245, 158, 11), 2)
+	local tcMax = Instance.new("UISizeConstraint")
+	tcMax.MaxSize = Vector2.new(420, 260)
+	tcMax.Parent = titleCard
+
+	local lblTitleName = Instance.new("TextLabel")
+	lblTitleName.Size = UDim2.new(1, -28, 0, 44)
+	lblTitleName.Position = UDim2.fromOffset(14, 20)
+	lblTitleName.BackgroundTransparency = 1
+	lblTitleName.TextColor3 = Color3.fromRGB(253, 224, 71)
+	lblTitleName.Font = Enum.Font.GothamBlack
+	lblTitleName.TextScaled = true
+	lblTitleName.ZIndex = 62
+	lblTitleName.Text = Localization.t(lang, "title_name")
+	lblTitleName.Parent = titleCard
+	addTextLimit(lblTitleName, 16, 26)
+
+	local lblTitleSub = Instance.new("TextLabel")
+	lblTitleSub.Size = UDim2.new(1, -32, 0, 44)
+	lblTitleSub.Position = UDim2.fromOffset(16, 68)
+	lblTitleSub.BackgroundTransparency = 1
+	lblTitleSub.TextColor3 = Color3.fromRGB(203, 213, 225)
+	lblTitleSub.Font = Enum.Font.GothamMedium
+	lblTitleSub.TextWrapped = true
+	lblTitleSub.TextScaled = true
+	lblTitleSub.ZIndex = 62
+	lblTitleSub.Text = Localization.t(lang, "title_sub")
+	lblTitleSub.Parent = titleCard
+	addTextLimit(lblTitleSub, 11, 14)
+
+	local lblTitleStatus = Instance.new("TextLabel")
+	lblTitleStatus.Size = UDim2.new(1, -32, 0, 24)
+	lblTitleStatus.Position = UDim2.fromOffset(16, 118)
+	lblTitleStatus.BackgroundTransparency = 1
+	lblTitleStatus.TextColor3 = Color3.fromRGB(56, 189, 248)
+	lblTitleStatus.Font = Enum.Font.GothamBold
+	lblTitleStatus.TextScaled = true
+	lblTitleStatus.ZIndex = 62
+	lblTitleStatus.Text = Localization.t(lang, "title_loading")
+	lblTitleStatus.Parent = titleCard
+	addTextLimit(lblTitleStatus, 10, 14)
+
+	local btnPlayTitle = makeBtn(titleCard, "PlayBtn", Localization.t(lang, "btn_play"), UDim2.new(0.62, 0, 0, 46), UDim2.new(0.19, 0, 0, 150), Color3.fromRGB(71, 85, 105))
+	btnPlayTitle.ZIndex = 62
+	local btnTitleLang = makeBtn(titleCard, "TitleLangBtn", Localization.t(lang, "title_lang_btn"), UDim2.new(0.48, 0, 0, 40), UDim2.new(0.26, 0, 0, 204), Color3.fromRGB(51, 65, 85))
+	btnTitleLang.ZIndex = 62
+
+	local function refreshTitleTexts()
+		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		lblTitleName.Text = Localization.t(lang, "title_name")
+		lblTitleSub.Text = Localization.t(lang, "title_sub")
+		lblTitleStatus.Text = Localization.t(lang, if ready then "title_ready" else "title_loading")
+		lblTitleStatus.TextColor3 = if ready then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(56, 189, 248)
+		btnPlayTitle.Text = Localization.t(lang, "btn_play")
+		btnPlayTitle.BackgroundColor3 = if ready then Color3.fromRGB(22, 163, 74) else Color3.fromRGB(71, 85, 105)
+		btnTitleLang.Text = Localization.t(lang, "title_lang_btn")
+	end
+	refreshTitleTexts()
+	topBar.Visible = false
+	deck.Visible = false
+	btnPlayTitle.Activated:Connect(function()
+		if not profileLoaded and (os.clock() - titleOpenedAt) < 5 then
+			return
+		end
+		titleDismissed = true
+		titleOverlay.Visible = false
+		topBar.Visible = true
+		deck.Visible = true
+		EffectsAndAudioController.playClick()
+	end)
+	task.delay(5.2, function()
+		if not titleDismissed and titleOverlay.Parent then
+			refreshTitleTexts()
+		end
+	end)
+
 	local lastSignature = ""
 	local vaultRefs: { [number]: { card: Frame, title: TextLabel, clue: TextLabel, peek: TextButton? } } = {}
 	local function updatePeek(button: TextButton, scanned: boolean)
@@ -660,6 +922,7 @@ function HudController.init(remotes: ClientRemotes)
 	local renderTrade = TradePanel.mount(gui, toolbar, remotes.tradeAction, lang, showToast, function()
 		shopModal.Visible = false
 		helpModal.Visible = false
+		settingsModal.Visible = false
 	end)
 	local boards: { [number]: VaultBoard } = {}
 	local markers: { [string]: RelicMarker } = {}
@@ -953,6 +1216,11 @@ function HudController.init(remotes: ClientRemotes)
 		toolbar.Position = if compact then UDim2.fromOffset(2, 30) else UDim2.new(0.46, 0, 0, 1)
 		toolbar.Size = if compact then UDim2.new(1, -4, 0, 44) else UDim2.new(0.54, -2, 1, -2)
 
+		local L = HudLayout.compute(w, h, UserInputService.TouchEnabled, 0)
+		shopModal.Size = UDim2.fromOffset(L.shopModal.w, L.shopModal.h)
+		settingsModal.Size = UDim2.fromOffset(L.settingsModal.w, L.settingsModal.h)
+		helpModal.Size = UDim2.fromOffset(L.helpModal.w, L.helpModal.h)
+		titleCard.Size = UDim2.fromOffset(L.titleCard.w, L.titleCard.h)
 		local width = math.min(760, math.floor(w * 0.96))
 		if mobile and not portrait then
 			width = math.min(width, math.max(244, w - 2 * (if h < 500 then 160 else 210)))
@@ -1002,12 +1270,19 @@ function HudController.init(remotes: ClientRemotes)
 	end
 
 	local function renderState(state: StatePayload)
+		if not profileLoaded then
+			profileLoaded = true
+			if not titleDismissed then
+				refreshTitleTexts()
+			end
+		end
 		if not lastState or lastState.phase ~= state.phase then
 			layout(state.phase)
 		end
 		renderGuide(state, lang, EffectsAndAudioController.isReduceMotion())
 		EffectsAndAudioController.syncState(state, lastState)
 		WorldAnimator.syncState(state, lang)
+		WaypointController.update(state, lang)
 		renderAuction(state)
 		renderGalleries(state)
 		renderTrade(state, lang)
@@ -1221,34 +1496,60 @@ function HudController.init(remotes: ClientRemotes)
 
 	btnShop.MouseButton1Click:Connect(function()
 		helpModal.Visible = false
+		settingsModal.Visible = false
 		shopModal.Visible = not shopModal.Visible
 		if shopModal.Visible then
 			selectTab("shop")
 		end
 	end)
-	btnHelp.MouseButton1Click:Connect(function()
+	btnSettings.MouseButton1Click:Connect(function()
 		shopModal.Visible = false
-		helpModal.Visible = not helpModal.Visible
+		helpModal.Visible = false
+		settingsModal.Visible = not settingsModal.Visible
+		if settingsModal.Visible then
+			refreshSettingsTexts()
+		end
 	end)
 	btnSfx.MouseButton1Click:Connect(function()
 		local nextVal = not EffectsAndAudioController.isSfxEnabled()
 		EffectsAndAudioController.setSfxEnabled(nextVal)
-		btnSfx.Text = if nextVal then Localization.t(lang, "btn_sfx_on") else Localization.t(lang, "btn_sfx_off")
+		refreshSettingsTexts()
 	end)
-	btnLang.MouseButton1Click:Connect(function()
+	local function switchLanguage()
 		lang = if lang == "en" then "vi" else "en"
 		btnLang.Text = string.upper(lang)
 		codeBox.PlaceholderText = Localization.t(lang, "code_hint")
 		btnShop.Text = Localization.t(lang, "btn_shop")
-		btnSfx.Text = if EffectsAndAudioController.isSfxEnabled() then Localization.t(lang, "btn_sfx_on") else Localization.t(lang, "btn_sfx_off")
 		helpText.Text = Localization.t(lang, "help_body")
 		btnCloseHelp.Text = Localization.t(lang, "btn_close")
 		refreshMotion()
+		refreshSettingsTexts()
+		refreshTitleTexts()
 		lastSignature = ""
 		if lastState then
 			renderState(lastState)
 		end
 		remotes.setLanguage:FireServer(lang)
+	end
+	btnLang.MouseButton1Click:Connect(switchLanguage)
+	btnSetLang.Activated:Connect(switchLanguage)
+	btnTitleLang.Activated:Connect(switchLanguage)
+
+	local previewSpinAngle = 0
+	local previewConn = RunService.RenderStepped:Connect(function(dt: number)
+		if shopModal.Visible and selectedTab == "shop" and not EffectsAndAudioController.isReduceMotion() then
+			previewSpinAngle += dt * 1.2
+			local rotCf = CFrame.new(0, 0.08, 0) * CFrame.Angles(0, previewSpinAngle, 0)
+			for _, m in ipairs(skinPreviewModels) do
+				if m.Parent then
+					m:PivotTo(rotCf)
+				end
+			end
+		end
+	end)
+	gui.Destroying:Connect(function()
+		previewConn:Disconnect()
+		WaypointController.cleanup()
 	end)
 
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()

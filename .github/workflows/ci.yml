@@ -28,16 +28,19 @@ jobs:
           echo "$HOME/.rokit/bin" >> "$GITHUB_PATH"
           "$HOME/.rokit/bin/rokit" install --no-trust-check
 
-      - name: Install luau-lsp & luau CLI
+      - name: Install Lune, luau-lsp & luau CLI
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/rbx-tools" "$RUNNER_TEMP/luau-cli"
+          curl -fsSL "https://github.com/lune-org/lune/releases/download/v0.8.9/lune-0.8.9-linux-x86_64.zip" -o "$RUNNER_TEMP/lune.zip"
+          unzip -q "$RUNNER_TEMP/lune.zip" -d "$RUNNER_TEMP/rbx-tools"
           curl -fsSL "https://github.com/JohnnyMorganz/luau-lsp/releases/latest/download/luau-lsp-linux-x86_64.zip" -o "$RUNNER_TEMP/luau-lsp.zip"
           unzip -q "$RUNNER_TEMP/luau-lsp.zip" -d "$RUNNER_TEMP/rbx-tools"
           curl -fsSL "https://raw.githubusercontent.com/JohnnyMorganz/luau-lsp/main/scripts/globalTypes.d.luau" -o "$RUNNER_TEMP/rbx-tools/globalTypes.d.luau"
           curl -fsSL "https://github.com/luau-lang/luau/releases/download/0.751/luau-ubuntu.zip" -o "$RUNNER_TEMP/luau.zip"
           unzip -q "$RUNNER_TEMP/luau.zip" -d "$RUNNER_TEMP/luau-cli"
-          chmod +x "$RUNNER_TEMP/rbx-tools/luau-lsp" "$RUNNER_TEMP/luau-cli/luau"
+          chmod +x "$RUNNER_TEMP/rbx-tools/lune" "$RUNNER_TEMP/rbx-tools/luau-lsp" "$RUNNER_TEMP/luau-cli/luau"
+          echo "LUNE_BIN=$RUNNER_TEMP/rbx-tools/lune" >> "$GITHUB_ENV"
           echo "LUAU_LSP_BIN=$RUNNER_TEMP/rbx-tools/luau-lsp" >> "$GITHUB_ENV"
           echo "LUAU_DEFS=$RUNNER_TEMP/rbx-tools/globalTypes.d.luau" >> "$GITHUB_ENV"
           echo "LUAU_CLI=$RUNNER_TEMP/luau-cli/luau" >> "$GITHUB_ENV"

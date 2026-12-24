@@ -176,6 +176,13 @@
                   ]
                 },
                 {
+                  "name": "HudLayout",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/HudLayout.luau"
+                  ]
+                },
+                {
                   "name": "OnboardingGuide",
                   "className": "ModuleScript",
                   "filePaths": [
@@ -194,6 +201,13 @@
                   "className": "ModuleScript",
                   "filePaths": [
                     "src/client/TradePanel.luau"
+                  ]
+                },
+                {
+                  "name": "WaypointController",
+                  "className": "ModuleScript",
+                  "filePaths": [
+                    "src/client/WaypointController.luau"
                   ]
                 },
                 {

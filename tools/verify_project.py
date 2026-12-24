@@ -24,7 +24,9 @@ REQUIRED_FILES = [
     "src/shared/GameConfig.luau", "src/shared/MonetizationConfig.luau",
     "src/server/MapBuilder.luau", "src/server/SecurityGuard.luau", "src/server/DataProfileService.luau",
     "src/server/MonetizationService.luau", "src/server/AuctionAndHauntService.luau", "src/server/init.server.luau",
-    "src/client/EffectsAndAudioController.luau", "src/client/HudController.luau", "src/client/init.client.luau",
+    "src/client/EffectsAndAudioController.luau", "src/client/HudController.luau", "src/client/HudLayout.luau",
+    "src/client/WaypointController.luau", "src/client/init.client.luau",
+    "tests/run.luau",
     "src/server/BadgeAndCodexService.luau", "src/server/TradeService.luau", "src/server/LeaderboardService.luau",
     "src/server/TradeJournal.luau",
     "src/client/CodexPanel.luau", "src/client/TradePanel.luau", "src/client/OnboardingGuide.luau",
@@ -417,6 +419,16 @@ def main() -> None:
         print("[PASS] Extra: luau-lsp strict type check (0 errors, sourcemap synced)")
     else:
         print("[INFO] luau-lsp skipped (set LUAU_LSP_BIN & LUAU_DEFS)")
+
+    lune = env.get("LUNE_BIN")
+    if not (lune and Path(lune).exists()):
+        lune = shutil.which("lune", path=env["PATH"])
+    if lune and (ROOT / "tests/run.luau").exists():
+        r = subprocess.run([lune, "run", "tests/run.luau"], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
+        assert r.returncode == 0, f"Lune layout tests failed:\n{r.stdout}\n{r.stderr}"
+        print(f"[PASS] Extra: {(r.stdout or '').strip()}")
+    else:
+        print("[INFO] lune skipped (set LUNE_BIN)")
 
     print(f"=== ALL 12/12 CHECKS PASSED: {PROJECT_NAME} ===")
 

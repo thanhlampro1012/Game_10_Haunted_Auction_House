@@ -1,7 +1,7 @@
 <roblox xmlns:xmime="http://www.w3.org/2005/05/xmlmime" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:noNamespaceSchemaLocation="http://www.roblox.com/roblox.xsd" version="4">
   <External>null</External>
   <External>nil</External>
-  <Item class="Folder" referent="RBX1000026">
+  <Item class="Folder" referent="RBX1000028">
     <Properties><string name="Name">Game_10_Haunted_Auction_House_Package</string></Properties>
     <Item class="Folder" referent="RBX1000006">
       <Properties><string name="Name">Shared</string></Properties>
@@ -708,6 +708,25 @@ local STRINGS: { [string]: { en: string, vi: string } } = {
 	upg_vip_pedestal = { en = "Gilded Pedestal", vi = "Bệ Trưng Bày Vàng" },
 	upg_sanity_shield = { en = "Spirit Shield", vi = "Khiên Tinh Thần" },
 	help_title = { en = "HOW TO PLAY", vi = "HƯỚNG DẪN NHANH" },
+	title_name = { en = "HAUNTED AUCTION HOUSE", vi = "ĐẤU GIÁ NHÀ MA" },
+	title_sub = { en = "Scan cursed vaults, outbid rivals & seal relics for 3x Coins", vi = "Soi kho bị ám, đấu giá vượt mặt & phong ấn cổ vật x3 Xu" },
+	title_loading = { en = "Syncing profile...", vi = "Đang đồng bộ hồ sơ..." },
+	title_ready = { en = "Ready to enter!", vi = "Sẵn sàng vào sảnh!" },
+	btn_play = { en = "PLAY", vi = "VÀO CHƠI" },
+	title_lang_btn = { en = "LANG: EN", vi = "NGÔN NGỮ: VI" },
+	btn_settings = { en = "SET", vi = "CÀI" },
+	settings_title = { en = "SETTINGS", vi = "CÀI ĐẶT" },
+	settings_lang = { en = "Language", vi = "Ngôn ngữ" },
+	settings_bgm = { en = "Music (BGM)", vi = "Nhạc nền (BGM)" },
+	settings_sfx = { en = "SFX Volume", vi = "Âm lượng SFX" },
+	settings_motion = { en = "Reduce Motion", vi = "Giảm chuyển động" },
+	settings_help = { en = "HOW TO PLAY", vi = "HƯỚNG DẪN CHƠI" },
+	opt_on = { en = "ON", vi = "BẬT" },
+	opt_off = { en = "OFF", vi = "TẮT" },
+	wp_vault_peek = { en = "SCAN", vi = "SOI UV" },
+	wp_vault_bid = { en = "BIDDING", vi = "ĐANG ĐẤU" },
+	wp_altar_seal = { en = "SEAL CURSE", vi = "PHONG ẤN" },
+	wp_gallery_home = { en = "MY GALLERY", vi = "PHÒNG CỦA BẠN" },
 	help_body = {
 		en = "Scan the vaults. A cold draft can mean a curse.\n\nBid on the open vault. If someone outbids you, you can spend those Coins again.\n\nRelics earn Coins every second. Seal or sell cursed ones before they hit 100%. Sealing triples income. Every fourth night, the Blood Moon raises that to 4x.",
 		vi = "Soi từng kho. Nếu thấy khí lạnh, coi chừng đồ bị ám.\n\nKhi bạn dẫn giá, một phần Xu sẽ được giữ lại. Có người trả cao hơn thì bạn dùng lại được số Xu đó.\n\nCổ vật sinh Xu mỗi giây. Hãy bán hoặc phong ấn trước khi mức ám chạm 100%. Phong ấn tăng thu nhập gấp 3, riêng đêm Trăng Máu là gấp 4.",
@@ -5265,7 +5284,7 @@ return TradeService
       </Properties>
     </Item>
     </Item>
-    <Item class="LocalScript" referent="RBX1000025">
+    <Item class="LocalScript" referent="RBX1000027">
       <Properties>
         <string name="Name">Client</string>
         <ProtectedString name="Source"><![CDATA[--!strict
@@ -5622,6 +5641,8 @@ local EffectsAndAudioController = {}
 
 local sfxEnabled = true
 local bgmEnabled = true
+local bgmVolumeScale = 1.0
+local sfxVolumeScale = 1.0
 local currentMood = ""
 local reduceMotion = false
 local focusBinding = "HauntedAuctionLotFocus"
@@ -5661,6 +5682,10 @@ local sfxList: { Sound } = {
 	sounds.coins,
 	sounds.shatter,
 }
+local baseSfxVolumes: { [Sound]: number } = {}
+for _, audio in ipairs(sfxList) do
+	baseSfxVolumes[audio] = audio.Volume
+end
 -- Khi chưa upload nhạc riêng, giữ nền âm thanh cũ ở mức nhỏ.
 local hasScore = GameConfig.BGM_ASSET_ID > 0
 local bgm = sound("AuctionBGM", if hasScore then tostring(GameConfig.BGM_ASSET_ID) else "9116394545", 0, true)
@@ -5677,7 +5702,7 @@ local function syncBgmMood(state: GameTypes.StatePayload)
 		return
 	end
 	currentMood = mood
-	if not bgmEnabled then
+	if not bgmEnabled or bgmVolumeScale <= 0 then
 		bgm:Stop()
 		return
 	end
@@ -5687,6 +5712,7 @@ local function syncBgmMood(state: GameTypes.StatePayload)
 		targetVol = if mood == "BLOOD" then 0.18 elseif mood == "NIGHT" then 0.14 else 0.1
 		targetSpeed = if mood == "BLOOD" then 0.84 elseif mood == "NIGHT" then 0.94 else 1
 	end
+	targetVol *= bgmVolumeScale
 	if not bgm.IsPlaying then
 		bgm.Volume = 0
 		bgm.PlaybackSpeed = targetSpeed
@@ -5719,10 +5745,54 @@ function EffectsAndAudioController.isBgmEnabled(): boolean
 	return bgmEnabled
 end
 
-local function play(audio: Sound, speed: number?)
+function EffectsAndAudioController.getBgmVolume(): number
+	return bgmVolumeScale
+end
+
+function EffectsAndAudioController.setBgmVolume(vol: number)
+	bgmVolumeScale = math.clamp(vol, 0, 1)
+	bgmEnabled = bgmVolumeScale > 0
+	if bgmTween then
+		bgmTween:Cancel()
+	end
+	if not bgmEnabled then
+		bgm:Stop()
+		currentMood = ""
+	else
+		local baseVol = if currentMood == "BLOOD" then 0.09 elseif currentMood == "NIGHT" then 0.07 else 0.04
+		if hasScore then
+			baseVol = if currentMood == "BLOOD" then 0.18 elseif currentMood == "NIGHT" then 0.14 else 0.1
+		end
+		bgm.Volume = baseVol * bgmVolumeScale
+		if not bgm.IsPlaying then
+			bgm:Play()
+		end
+	end
+end
+
+function EffectsAndAudioController.getSfxVolume(): number
+	return sfxVolumeScale
+end
+
+function EffectsAndAudioController.setSfxVolume(vol: number)
+	sfxVolumeScale = math.clamp(vol, 0, 1)
+	sfxEnabled = sfxVolumeScale > 0
 	if not sfxEnabled then
+		for _, audio in ipairs(sfxList) do
+			audio:Stop()
+		end
+	else
+		for _, audio in ipairs(sfxList) do
+			audio.Volume = (baseSfxVolumes[audio] or 0.3) * sfxVolumeScale
+		end
+	end
+end
+
+local function play(audio: Sound, speed: number?)
+	if not sfxEnabled or sfxVolumeScale <= 0 then
 		return
 	end
+	audio.Volume = (baseSfxVolumes[audio] or 0.3) * sfxVolumeScale
 	audio.PlaybackSpeed = speed or 1
 	audio.TimePosition = 0
 	audio:Play()
@@ -5740,7 +5810,7 @@ function EffectsAndAudioController.playHeartbeat(active: boolean)
 end
 
 function EffectsAndAudioController.playGavel(final: boolean)
-	sounds.gavel.Volume = if final then 0.95 else 0.72
+	baseSfxVolumes[sounds.gavel] = if final then 0.95 else 0.72
 	play(sounds.gavel, if final then 1 else 1.12)
 end
 
@@ -6273,6 +6343,8 @@ local OnboardingGuide = require(script.Parent:WaitForChild("OnboardingGuide"))
 local CodexPanel = require(script.Parent:WaitForChild("CodexPanel"))
 local RelicModelBuilder = require(script.Parent:WaitForChild("RelicModelBuilder"))
 local WorldAnimator = require(script.Parent:WaitForChild("WorldAnimator"))
+local HudLayout = require(script.Parent:WaitForChild("HudLayout"))
+local WaypointController = require(script.Parent:WaitForChild("WaypointController"))
 
 type StatePayload = GameTypes.StatePayload
 type Lang = Localization.Lang
@@ -6434,6 +6506,71 @@ local function createRelicMarker(orb: BasePart, title: string, state: string, si
 	return { gui = gui, signature = signature, pulse = pulse }
 end
 
+local function mkBeamSkinViewport(parent: Instance, spec: { id: string, nameKey: string, cost: number }): (ViewportFrame, Model)
+	local uvA = Color3.fromRGB(145, 48, 255)
+	local uvB = Color3.fromRGB(226, 147, 255)
+	local sealA = Color3.fromRGB(35, 106, 255)
+	local sealB = Color3.fromRGB(128, 239, 255)
+	for _, full in ipairs(GameConfig.BEAM_SKINS) do
+		if full.id == spec.id then
+			uvA = Color3.fromRGB(full.uvA[1], full.uvA[2], full.uvA[3])
+			uvB = Color3.fromRGB(full.uvB[1], full.uvB[2], full.uvB[3])
+			sealA = Color3.fromRGB(full.sealA[1], full.sealA[2], full.sealA[3])
+			sealB = Color3.fromRGB(full.sealB[1], full.sealB[2], full.sealB[3])
+			break
+		end
+	end
+
+	local vp = Instance.new("ViewportFrame")
+	vp.Name = "Preview3D_" .. spec.id
+	vp.Size = UDim2.fromOffset(52, 44)
+	vp.Position = UDim2.fromOffset(0, 2)
+	vp.BackgroundColor3 = Color3.fromRGB(12, 16, 30)
+	vp.Ambient = Color3.fromRGB(215, 220, 235)
+	vp.LightColor = Color3.fromRGB(255, 255, 255)
+	vp.LightDirection = Vector3.new(-1, -1, -1)
+	vp.BorderSizePixel = 0
+	vp.Parent = parent
+	makeCorner(vp, 8)
+	makeStroke(vp, uvB, 1.4)
+
+	local wm = Instance.new("WorldModel")
+	wm.Parent = vp
+	local model = Instance.new("Model")
+	model.Name = "BeamSkinPreview"
+
+	local function addPart(name: string, size: Vector3, col: Color3, mat: Enum.Material, offset: CFrame, ball: boolean): Part
+		local p = Instance.new("Part")
+		p.Name = name
+		p.Size = size
+		p.Color = col
+		p.Material = mat
+		p.Anchored = true
+		p.CanCollide = false
+		p.CFrame = offset
+		if ball then
+			p.Shape = Enum.PartType.Ball
+		end
+		p.Parent = model
+		return p
+	end
+
+	local core = addPart("CrystalCore", Vector3.new(0.9, 0.9, 0.9), uvB, Enum.Material.Neon, CFrame.new(0, 0.08, 0), true)
+	addPart("Plinth", Vector3.new(1.15, 0.24, 1.15), Color3.fromRGB(30, 41, 59), Enum.Material.Metal, CFrame.new(0, -0.58, 0), false)
+	addPart("UvRing", Vector3.new(1.38, 0.14, 1.38), uvA, Enum.Material.Neon, CFrame.Angles(math.rad(28), 0, math.rad(20)), false)
+	addPart("SealRing", Vector3.new(1.42, 0.12, 1.42), sealB, Enum.Material.Neon, CFrame.Angles(math.rad(-26), 0, math.rad(-22)), false)
+	addPart("TopGem", Vector3.new(0.32, 0.32, 0.32), sealA, Enum.Material.Neon, CFrame.new(0, 0.68, 0), true)
+	model.PrimaryPart = core
+	model.Parent = wm
+
+	local cam = Instance.new("Camera")
+	cam.FieldOfView = 42
+	cam.CFrame = CFrame.lookAt(Vector3.new(1.8, 0.85, 2.2), Vector3.new(0, 0.05, 0))
+	cam.Parent = vp
+	vp.CurrentCamera = cam
+	return vp, model
+end
+
 function HudController.init(remotes: ClientRemotes)
 	local localPlayer = Players.LocalPlayer
 	local lang: Lang = Localization.detectLang(localPlayer.LocaleId)
@@ -6489,7 +6626,7 @@ function HudController.init(remotes: ClientRemotes)
 	toolbar.Parent = topBar
 	local btnLang = makeBtn(toolbar, "LangBtn", string.upper(lang), UDim2.new(0.15, -4, 1, -4), UDim2.fromOffset(2, 2), Color3.fromRGB(51, 65, 85))
 	local btnSfx = makeBtn(toolbar, "SfxBtn", Localization.t(lang, "btn_sfx_on"), UDim2.new(0.16, -4, 1, -4), UDim2.new(0.15, 2, 0, 2), Color3.fromRGB(51, 65, 85))
-	local btnHelp = makeBtn(toolbar, "HelpBtn", Localization.t(lang, "btn_help"), UDim2.new(0.14, -4, 1, -4), UDim2.new(0.31, 2, 0, 2), Color3.fromRGB(71, 85, 105))
+	local btnSettings = makeBtn(toolbar, "SettingsBtn", Localization.t(lang, "btn_settings"), UDim2.new(0.14, -4, 1, -4), UDim2.new(0.31, 2, 0, 2), Color3.fromRGB(71, 85, 105))
 	local btnShop = makeBtn(toolbar, "ShopBtn", Localization.t(lang, "btn_shop"), UDim2.new(0.24, -4, 1, -4), UDim2.new(0.45, 2, 0, 2), Color3.fromRGB(166, 86, 6))
 	local renderGuide = OnboardingGuide.mount(topBar)
 
@@ -6775,8 +6912,16 @@ function HudController.init(remotes: ClientRemotes)
 		end
 	end)
 	local skinButtons: { [string]: { btn: TextButton, spec: { id: string, nameKey: string, cost: number } } } = {}
+	local skinPreviewModels: { Model } = {}
 	for _, sSpec in ipairs(GameConfig.BEAM_SKINS) do
-		local sb = makeBtn(upgScroll, "Skin_" .. sSpec.id, "", UDim2.new(1, -8, 0, 44), UDim2.new(0, 0, 0, 0), Color3.fromRGB(51, 65, 85))
+		local row = Instance.new("Frame")
+		row.Name = "SkinRow_" .. sSpec.id
+		row.Size = UDim2.new(1, -8, 0, 48)
+		row.BackgroundTransparency = 1
+		row.Parent = upgScroll
+		local _vp, pModel = mkBeamSkinViewport(row, sSpec)
+		table.insert(skinPreviewModels, pModel)
+		local sb = makeBtn(row, "Skin_" .. sSpec.id, "", UDim2.new(1, -58, 0, 44), UDim2.fromOffset(58, 2), Color3.fromRGB(51, 65, 85))
 		local skinIdCopy = sSpec.id
 		sb.MouseButton1Click:Connect(function()
 			remotes.shopAction:FireServer("skin", skinIdCopy)
@@ -6900,6 +7045,193 @@ function HudController.init(remotes: ClientRemotes)
 		helpModal.Visible = false
 	end)
 
+	local settingsModal = Instance.new("Frame")
+	settingsModal.Name = "SettingsModal"
+	settingsModal.AnchorPoint = Vector2.new(0.5, 0.5)
+	settingsModal.Position = UDim2.fromScale(0.5, 0.5)
+	settingsModal.Size = UDim2.new(0.92, 0, 0, 320)
+	settingsModal.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	settingsModal.Visible = false
+	settingsModal.ZIndex = 12
+	settingsModal.Active = true
+	settingsModal.Parent = gui
+	makeCorner(settingsModal, 14)
+	makeStroke(settingsModal, Color3.fromRGB(56, 189, 248), 2)
+	local setMax = Instance.new("UISizeConstraint")
+	setMax.MaxSize = Vector2.new(390, 326)
+	setMax.Parent = settingsModal
+
+	local setHeader = Instance.new("TextLabel")
+	setHeader.Size = UDim2.new(0.66, 0, 0, 30)
+	setHeader.Position = UDim2.fromOffset(14, 10)
+	setHeader.BackgroundTransparency = 1
+	setHeader.TextColor3 = Color3.fromRGB(125, 211, 252)
+	setHeader.Font = Enum.Font.GothamBold
+	setHeader.TextScaled = true
+	setHeader.TextXAlignment = Enum.TextXAlignment.Left
+	setHeader.ZIndex = 13
+	setHeader.Text = Localization.t(lang, "settings_title")
+	setHeader.Parent = settingsModal
+	addTextLimit(setHeader, 11, 16)
+
+	local btnCloseSet = makeBtn(settingsModal, "CloseSettings", Localization.t(lang, "btn_close"), UDim2.new(0, 76, 0, 40), UDim2.new(1, -88, 0, 6), Color3.fromRGB(185, 28, 28))
+	btnCloseSet.ZIndex = 13
+	local btnSetLang = makeBtn(settingsModal, "SetLangBtn", "", UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 52), Color3.fromRGB(51, 65, 85))
+	btnSetLang.ZIndex = 13
+	local btnSetBgm = makeBtn(settingsModal, "SetBgmBtn", "", UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 104), Color3.fromRGB(30, 41, 59))
+	btnSetBgm.ZIndex = 13
+	local btnSetSfx = makeBtn(settingsModal, "SetSfxBtn", "", UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 156), Color3.fromRGB(30, 41, 59))
+	btnSetSfx.ZIndex = 13
+	local btnSetMotion = makeBtn(settingsModal, "SetMotionBtn", "", UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 208), Color3.fromRGB(67, 56, 202))
+	btnSetMotion.ZIndex = 13
+	local btnSetHelp = makeBtn(settingsModal, "SetHelpBtn", Localization.t(lang, "settings_help"), UDim2.new(1, -28, 0, 44), UDim2.fromOffset(14, 260), Color3.fromRGB(14, 116, 144))
+	btnSetHelp.ZIndex = 13
+
+	local function refreshSettingsTexts()
+		setHeader.Text = Localization.t(lang, "settings_title")
+		btnCloseSet.Text = Localization.t(lang, "btn_close")
+		btnSetLang.Text = Localization.t(lang, "settings_lang") .. ": " .. string.upper(lang)
+		btnSetBgm.Text = Localization.t(lang, "settings_bgm") .. ": " .. tostring(math.floor(EffectsAndAudioController.getBgmVolume() * 100 + 0.5)) .. "%"
+		btnSetSfx.Text = Localization.t(lang, "settings_sfx") .. ": " .. tostring(math.floor(EffectsAndAudioController.getSfxVolume() * 100 + 0.5)) .. "%"
+		btnSetMotion.Text = Localization.t(lang, "settings_motion") .. ": " .. Localization.t(lang, if EffectsAndAudioController.isReduceMotion() then "opt_on" else "opt_off")
+		btnSetHelp.Text = Localization.t(lang, "settings_help")
+		btnSettings.Text = Localization.t(lang, "btn_settings")
+		btnSfx.Text = Localization.t(lang, if EffectsAndAudioController.isSfxEnabled() then "btn_sfx_on" else "btn_sfx_off")
+		shopBgm.Text = Localization.t(lang, if EffectsAndAudioController.isBgmEnabled() then "bgm_on" else "bgm_off")
+	end
+	refreshSettingsTexts()
+
+	local function stepVol(cur: number): number
+		if cur > 0.85 then
+			return 0.7
+		elseif cur > 0.55 then
+			return 0.4
+		elseif cur > 0.1 then
+			return 0.0
+		end
+		return 1.0
+	end
+
+	btnCloseSet.Activated:Connect(function()
+		settingsModal.Visible = false
+	end)
+	btnSetBgm.Activated:Connect(function()
+		EffectsAndAudioController.setBgmVolume(stepVol(EffectsAndAudioController.getBgmVolume()))
+		refreshSettingsTexts()
+	end)
+	btnSetSfx.Activated:Connect(function()
+		EffectsAndAudioController.setSfxVolume(stepVol(EffectsAndAudioController.getSfxVolume()))
+		EffectsAndAudioController.playClick()
+		refreshSettingsTexts()
+	end)
+	btnSetMotion.Activated:Connect(function()
+		toggleMotion()
+		refreshSettingsTexts()
+	end)
+	btnSetHelp.Activated:Connect(function()
+		settingsModal.Visible = false
+		helpModal.Visible = true
+	end)
+
+	local profileLoaded = false
+	local titleDismissed = false
+	local titleOpenedAt = os.clock()
+
+	local titleOverlay = Instance.new("Frame")
+	titleOverlay.Name = "TitleOverlay"
+	titleOverlay.Size = UDim2.fromScale(1, 1)
+	titleOverlay.BackgroundColor3 = Color3.fromRGB(10, 14, 28)
+	titleOverlay.BackgroundTransparency = 0.28
+	titleOverlay.BorderSizePixel = 0
+	titleOverlay.ZIndex = 60
+	titleOverlay.Parent = gui
+
+	local titleCard = Instance.new("Frame")
+	titleCard.Name = "TitleCard"
+	titleCard.AnchorPoint = Vector2.new(0.5, 0.5)
+	titleCard.Position = UDim2.fromScale(0.5, 0.5)
+	titleCard.Size = UDim2.new(0.9, 0, 0, 256)
+	titleCard.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	titleCard.BackgroundTransparency = 0.06
+	titleCard.ZIndex = 61
+	titleCard.Parent = titleOverlay
+	makeCorner(titleCard, 16)
+	makeStroke(titleCard, Color3.fromRGB(245, 158, 11), 2)
+	local tcMax = Instance.new("UISizeConstraint")
+	tcMax.MaxSize = Vector2.new(420, 260)
+	tcMax.Parent = titleCard
+
+	local lblTitleName = Instance.new("TextLabel")
+	lblTitleName.Size = UDim2.new(1, -28, 0, 44)
+	lblTitleName.Position = UDim2.fromOffset(14, 20)
+	lblTitleName.BackgroundTransparency = 1
+	lblTitleName.TextColor3 = Color3.fromRGB(253, 224, 71)
+	lblTitleName.Font = Enum.Font.GothamBlack
+	lblTitleName.TextScaled = true
+	lblTitleName.ZIndex = 62
+	lblTitleName.Text = Localization.t(lang, "title_name")
+	lblTitleName.Parent = titleCard
+	addTextLimit(lblTitleName, 16, 26)
+
+	local lblTitleSub = Instance.new("TextLabel")
+	lblTitleSub.Size = UDim2.new(1, -32, 0, 44)
+	lblTitleSub.Position = UDim2.fromOffset(16, 68)
+	lblTitleSub.BackgroundTransparency = 1
+	lblTitleSub.TextColor3 = Color3.fromRGB(203, 213, 225)
+	lblTitleSub.Font = Enum.Font.GothamMedium
+	lblTitleSub.TextWrapped = true
+	lblTitleSub.TextScaled = true
+	lblTitleSub.ZIndex = 62
+	lblTitleSub.Text = Localization.t(lang, "title_sub")
+	lblTitleSub.Parent = titleCard
+	addTextLimit(lblTitleSub, 11, 14)
+
+	local lblTitleStatus = Instance.new("TextLabel")
+	lblTitleStatus.Size = UDim2.new(1, -32, 0, 24)
+	lblTitleStatus.Position = UDim2.fromOffset(16, 118)
+	lblTitleStatus.BackgroundTransparency = 1
+	lblTitleStatus.TextColor3 = Color3.fromRGB(56, 189, 248)
+	lblTitleStatus.Font = Enum.Font.GothamBold
+	lblTitleStatus.TextScaled = true
+	lblTitleStatus.ZIndex = 62
+	lblTitleStatus.Text = Localization.t(lang, "title_loading")
+	lblTitleStatus.Parent = titleCard
+	addTextLimit(lblTitleStatus, 10, 14)
+
+	local btnPlayTitle = makeBtn(titleCard, "PlayBtn", Localization.t(lang, "btn_play"), UDim2.new(0.62, 0, 0, 46), UDim2.new(0.19, 0, 0, 150), Color3.fromRGB(71, 85, 105))
+	btnPlayTitle.ZIndex = 62
+	local btnTitleLang = makeBtn(titleCard, "TitleLangBtn", Localization.t(lang, "title_lang_btn"), UDim2.new(0.48, 0, 0, 40), UDim2.new(0.26, 0, 0, 204), Color3.fromRGB(51, 65, 85))
+	btnTitleLang.ZIndex = 62
+
+	local function refreshTitleTexts()
+		local ready = profileLoaded or (os.clock() - titleOpenedAt >= 5)
+		lblTitleName.Text = Localization.t(lang, "title_name")
+		lblTitleSub.Text = Localization.t(lang, "title_sub")
+		lblTitleStatus.Text = Localization.t(lang, if ready then "title_ready" else "title_loading")
+		lblTitleStatus.TextColor3 = if ready then Color3.fromRGB(74, 222, 128) else Color3.fromRGB(56, 189, 248)
+		btnPlayTitle.Text = Localization.t(lang, "btn_play")
+		btnPlayTitle.BackgroundColor3 = if ready then Color3.fromRGB(22, 163, 74) else Color3.fromRGB(71, 85, 105)
+		btnTitleLang.Text = Localization.t(lang, "title_lang_btn")
+	end
+	refreshTitleTexts()
+	topBar.Visible = false
+	deck.Visible = false
+	btnPlayTitle.Activated:Connect(function()
+		if not profileLoaded and (os.clock() - titleOpenedAt) < 5 then
+			return
+		end
+		titleDismissed = true
+		titleOverlay.Visible = false
+		topBar.Visible = true
+		deck.Visible = true
+		EffectsAndAudioController.playClick()
+	end)
+	task.delay(5.2, function()
+		if not titleDismissed and titleOverlay.Parent then
+			refreshTitleTexts()
+		end
+	end)
+
 	local lastSignature = ""
 	local vaultRefs: { [number]: { card: Frame, title: TextLabel, clue: TextLabel, peek: TextButton? } } = {}
 	local function updatePeek(button: TextButton, scanned: boolean)
@@ -6910,6 +7242,7 @@ function HudController.init(remotes: ClientRemotes)
 	local renderTrade = TradePanel.mount(gui, toolbar, remotes.tradeAction, lang, showToast, function()
 		shopModal.Visible = false
 		helpModal.Visible = false
+		settingsModal.Visible = false
 	end)
 	local boards: { [number]: VaultBoard } = {}
 	local markers: { [string]: RelicMarker } = {}
@@ -7203,6 +7536,11 @@ function HudController.init(remotes: ClientRemotes)
 		toolbar.Position = if compact then UDim2.fromOffset(2, 30) else UDim2.new(0.46, 0, 0, 1)
 		toolbar.Size = if compact then UDim2.new(1, -4, 0, 44) else UDim2.new(0.54, -2, 1, -2)
 
+		local L = HudLayout.compute(w, h, UserInputService.TouchEnabled, 0)
+		shopModal.Size = UDim2.fromOffset(L.shopModal.w, L.shopModal.h)
+		settingsModal.Size = UDim2.fromOffset(L.settingsModal.w, L.settingsModal.h)
+		helpModal.Size = UDim2.fromOffset(L.helpModal.w, L.helpModal.h)
+		titleCard.Size = UDim2.fromOffset(L.titleCard.w, L.titleCard.h)
 		local width = math.min(760, math.floor(w * 0.96))
 		if mobile and not portrait then
 			width = math.min(width, math.max(244, w - 2 * (if h < 500 then 160 else 210)))
@@ -7252,12 +7590,19 @@ function HudController.init(remotes: ClientRemotes)
 	end
 
 	local function renderState(state: StatePayload)
+		if not profileLoaded then
+			profileLoaded = true
+			if not titleDismissed then
+				refreshTitleTexts()
+			end
+		end
 		if not lastState or lastState.phase ~= state.phase then
 			layout(state.phase)
 		end
 		renderGuide(state, lang, EffectsAndAudioController.isReduceMotion())
 		EffectsAndAudioController.syncState(state, lastState)
 		WorldAnimator.syncState(state, lang)
+		WaypointController.update(state, lang)
 		renderAuction(state)
 		renderGalleries(state)
 		renderTrade(state, lang)
@@ -7471,34 +7816,60 @@ function HudController.init(remotes: ClientRemotes)
 
 	btnShop.MouseButton1Click:Connect(function()
 		helpModal.Visible = false
+		settingsModal.Visible = false
 		shopModal.Visible = not shopModal.Visible
 		if shopModal.Visible then
 			selectTab("shop")
 		end
 	end)
-	btnHelp.MouseButton1Click:Connect(function()
+	btnSettings.MouseButton1Click:Connect(function()
 		shopModal.Visible = false
-		helpModal.Visible = not helpModal.Visible
+		helpModal.Visible = false
+		settingsModal.Visible = not settingsModal.Visible
+		if settingsModal.Visible then
+			refreshSettingsTexts()
+		end
 	end)
 	btnSfx.MouseButton1Click:Connect(function()
 		local nextVal = not EffectsAndAudioController.isSfxEnabled()
 		EffectsAndAudioController.setSfxEnabled(nextVal)
-		btnSfx.Text = if nextVal then Localization.t(lang, "btn_sfx_on") else Localization.t(lang, "btn_sfx_off")
+		refreshSettingsTexts()
 	end)
-	btnLang.MouseButton1Click:Connect(function()
+	local function switchLanguage()
 		lang = if lang == "en" then "vi" else "en"
 		btnLang.Text = string.upper(lang)
 		codeBox.PlaceholderText = Localization.t(lang, "code_hint")
 		btnShop.Text = Localization.t(lang, "btn_shop")
-		btnSfx.Text = if EffectsAndAudioController.isSfxEnabled() then Localization.t(lang, "btn_sfx_on") else Localization.t(lang, "btn_sfx_off")
 		helpText.Text = Localization.t(lang, "help_body")
 		btnCloseHelp.Text = Localization.t(lang, "btn_close")
 		refreshMotion()
+		refreshSettingsTexts()
+		refreshTitleTexts()
 		lastSignature = ""
 		if lastState then
 			renderState(lastState)
 		end
 		remotes.setLanguage:FireServer(lang)
+	end
+	btnLang.MouseButton1Click:Connect(switchLanguage)
+	btnSetLang.Activated:Connect(switchLanguage)
+	btnTitleLang.Activated:Connect(switchLanguage)
+
+	local previewSpinAngle = 0
+	local previewConn = RunService.RenderStepped:Connect(function(dt: number)
+		if shopModal.Visible and selectedTab == "shop" and not EffectsAndAudioController.isReduceMotion() then
+			previewSpinAngle += dt * 1.2
+			local rotCf = CFrame.new(0, 0.08, 0) * CFrame.Angles(0, previewSpinAngle, 0)
+			for _, m in ipairs(skinPreviewModels) do
+				if m.Parent then
+					m:PivotTo(rotCf)
+				end
+			end
+		end
+	end)
+	gui.Destroying:Connect(function()
+		previewConn:Disconnect()
+		WaypointController.cleanup()
 	end)
 
 	gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
@@ -7531,6 +7902,109 @@ return HudController
       </Properties>
     </Item>
     <Item class="ModuleScript" referent="RBX1000021">
+      <Properties>
+        <string name="Name">HudLayout</string>
+        <ProtectedString name="Source"><![CDATA[--!strict
+-- src/client/HudLayout.luau
+-- Bo cuc HUD thuan theo kich thuoc man hinh (moi nut tren thanh cong cu >= 44px)
+
+export type Rect = { x: number, y: number, w: number, h: number }
+
+export type Layout = {
+	compact: boolean,
+	topBar: Rect,
+	topButtons: { Rect },
+	toast: Rect,
+	deck: Rect,
+	shopModal: Rect,
+	settingsModal: Rect,
+	helpModal: Rect,
+	titleCard: Rect,
+	minTap: number,
+}
+
+local HudLayout = {}
+
+local MARGIN = 8
+HudLayout.MIN_TAP = 44
+
+local function rect(x: number, y: number, w: number, h: number): Rect
+	return {
+		x = math.floor(x + 0.5),
+		y = math.floor(y + 0.5),
+		w = math.floor(w + 0.5),
+		h = math.floor(h + 0.5),
+	}
+end
+
+local function centerModal(vw: number, vh: number, insetTop: number, maxW: number, maxH: number): Rect
+	local minY = insetTop + 4
+	local availH = math.max(180, vh - minY - 8)
+	local w = math.min(vw - 16, maxW)
+	local h = math.min(availH, maxH)
+	local y = minY + math.floor((availH - h) / 2)
+	return rect((vw - w) / 2, y, w, h)
+end
+
+function HudLayout.overlaps(a: Rect, b: Rect): boolean
+	return a.x < b.x + b.w and a.x + a.w > b.x and a.y < b.y + b.h and a.y + a.h > b.y
+end
+
+function HudLayout.compute(vw: number, vh: number, _touch: boolean, insetTop: number): Layout
+	local compact = vw < 520
+	local topY = insetTop + 6
+	local barW = math.min(vw - MARGIN * 2, 780)
+	local barH = if compact then 82 else 52
+	local topBar = rect((vw - barW) / 2, topY, barW, barH)
+
+	local topButtons: { Rect } = {}
+	local tbW = if compact then barW - 4 else math.floor(barW * 0.54) - 2
+	local tbY = if compact then 34 else 4
+	local btnSpecs = {
+		{ x = 0.00, w = 0.15 },
+		{ x = 0.15, w = 0.16 },
+		{ x = 0.31, w = 0.14 },
+		{ x = 0.45, w = 0.24 },
+		{ x = 0.69, w = 0.31 },
+	}
+	for _, spec in ipairs(btnSpecs) do
+		local bx = math.floor(tbW * spec.x) + 2
+		local bw = math.max(44, math.floor(tbW * spec.w) - 4)
+		table.insert(topButtons, rect(bx, tbY, bw, HudLayout.MIN_TAP))
+	end
+
+	local toastY = topY + barH + 6
+	local toastW = math.min(vw - MARGIN * 2, 540)
+	local toast = rect((vw - toastW) / 2, toastY, toastW, 30)
+
+	local deckW = math.min(vw - MARGIN * 2, 760)
+	local deckH = math.min(160, math.max(120, vh - (toastY + 36) - MARGIN))
+	local deck = rect((vw - deckW) / 2, vh - deckH - MARGIN, deckW, deckH)
+
+	local shopModal = centerModal(vw, vh, insetTop, 470, 560)
+	local settingsModal = centerModal(vw, vh, insetTop, 390, 326)
+	local helpModal = centerModal(vw, vh, insetTop, 430, 230)
+	local titleCard = centerModal(vw, vh, insetTop, 420, 260)
+
+	return {
+		compact = compact,
+		topBar = topBar,
+		topButtons = topButtons,
+		toast = toast,
+		deck = deck,
+		shopModal = shopModal,
+		settingsModal = settingsModal,
+		helpModal = helpModal,
+		titleCard = titleCard,
+		minTap = HudLayout.MIN_TAP,
+	}
+end
+
+return HudLayout
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX1000022">
       <Properties>
         <string name="Name">OnboardingGuide</string>
         <ProtectedString name="Source"><![CDATA[--!strict
@@ -7657,7 +8131,7 @@ return OnboardingGuide
 ]]></ProtectedString>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1000022">
+    <Item class="ModuleScript" referent="RBX1000023">
       <Properties>
         <string name="Name">RelicModelBuilder</string>
         <ProtectedString name="Source"><![CDATA[--!strict
@@ -7955,7 +8429,7 @@ return RelicModelBuilder
 ]]></ProtectedString>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1000023">
+    <Item class="ModuleScript" referent="RBX1000024">
       <Properties>
         <string name="Name">TradePanel</string>
         <ProtectedString name="Source"><![CDATA[--!strict
@@ -8292,7 +8766,226 @@ return TradePanel
 ]]></ProtectedString>
       </Properties>
     </Item>
-    <Item class="ModuleScript" referent="RBX1000024">
+    <Item class="ModuleScript" referent="RBX1000025">
+      <Properties>
+        <string name="Name">WaypointController</string>
+        <ProtectedString name="Source"><![CDATA[--!strict
+-- src/client/WaypointController.luau
+-- Diem danh dau 3D (BillboardGui kem khoang cach) cho Kho dau gia, Ban tho phong an & Phong trung bay
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Workspace = game:GetService("Workspace")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local GameConfig = require(Shared:WaitForChild("GameConfig"))
+local GameTypes = require(Shared:WaitForChild("GameTypes"))
+local Localization = require(Shared:WaitForChild("Localization"))
+local EffectsAndAudioController = require(script.Parent:WaitForChild("EffectsAndAudioController"))
+
+type StatePayload = GameTypes.StatePayload
+type Lang = Localization.Lang
+
+local WaypointController = {}
+
+local cachedMap: Instance? = nil
+local vaultLabels: { [number]: TextLabel } = {}
+local altarLabel: TextLabel? = nil
+local galleryLabel: TextLabel? = nil
+local gallerySlotAttached = 0
+
+local function makeBeacon(part: BasePart, name: string, offsetY: number, width: number, col: Color3): TextLabel
+	local old = part:FindFirstChild(name)
+	if old then
+		old:Destroy()
+	end
+	local bb = Instance.new("BillboardGui")
+	bb.Name = name
+	bb.Size = UDim2.new(0, width, 0, 28)
+	bb.StudsOffset = Vector3.new(0, offsetY, 0)
+	bb.AlwaysOnTop = true
+	bb.MaxDistance = 140
+	bb.Enabled = false
+	bb.Parent = part
+
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 1, 0)
+	lbl.BackgroundColor3 = Color3.fromRGB(15, 23, 42)
+	lbl.BackgroundTransparency = 0.22
+	lbl.TextColor3 = col
+	lbl.Font = Enum.Font.GothamBold
+	lbl.TextScaled = true
+	lbl.Text = ""
+	lbl.Parent = bb
+
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, 6)
+	c.Parent = lbl
+	local s = Instance.new("UIStroke")
+	s.Color = col
+	s.Thickness = 1.5
+	s.Parent = lbl
+	local cap = Instance.new("UITextSizeConstraint")
+	cap.MinTextSize = 9
+	cap.MaxTextSize = 13
+	cap.Parent = lbl
+	return lbl
+end
+
+local function destroyBeacon(lbl: TextLabel?)
+	if lbl and lbl.Parent then
+		lbl.Parent:Destroy()
+	end
+end
+
+local function setBeaconState(lbl: TextLabel?, visible: boolean, text: string?, color: Color3?)
+	if not lbl or not lbl.Parent then
+		return
+	end
+	local bb = lbl.Parent
+	if bb and bb:IsA("BillboardGui") then
+		bb.Enabled = visible
+	end
+	if visible and text then
+		lbl.Text = text
+	end
+	if color then
+		lbl.TextColor3 = color
+		local st = lbl:FindFirstChildOfClass("UIStroke")
+		if st then
+			st.Color = color
+		end
+	end
+end
+
+local function getPlayerPos(): Vector3?
+	local char = Players.LocalPlayer.Character
+	local hrp = if char then char:FindFirstChild("HumanoidRootPart") else nil
+	if hrp and hrp:IsA("BasePart") then
+		return hrp.Position
+	end
+	return nil
+end
+
+local function withDist(lbl: TextLabel?, text: string, myPos: Vector3?): string
+	if not (lbl and myPos) then
+		return text
+	end
+	local bb = lbl.Parent
+	local part = if bb then bb.Parent else nil
+	if part and part:IsA("BasePart") then
+		local dist = math.floor((part.Position - myPos).Magnitude + 0.5)
+		return text .. " · " .. tostring(dist) .. "m"
+	end
+	return text
+end
+
+function WaypointController.cleanup()
+	for i, lbl in pairs(vaultLabels) do
+		destroyBeacon(lbl)
+		vaultLabels[i] = nil
+	end
+	destroyBeacon(altarLabel)
+	destroyBeacon(galleryLabel)
+	altarLabel = nil
+	galleryLabel = nil
+	gallerySlotAttached = 0
+	cachedMap = nil
+end
+
+function WaypointController.update(state: StatePayload, lang: Lang)
+	local map = Workspace:FindFirstChild(GameConfig.MAP_FOLDER_NAME)
+	if not map then
+		return
+	end
+	if cachedMap ~= map then
+		WaypointController.cleanup()
+		cachedMap = map
+	end
+
+	local reduced = EffectsAndAudioController.isReduceMotion()
+	if reduced then
+		for _, lbl in pairs(vaultLabels) do
+			setBeaconState(lbl, false, nil, nil)
+		end
+		setBeaconState(altarLabel, false, nil, nil)
+		setBeaconState(galleryLabel, false, nil, nil)
+		return
+	end
+
+	local myPos = getPlayerPos()
+	for i = 1, 3 do
+		local existing = vaultLabels[i]
+		if not existing or not existing.Parent then
+			local vaultPart = map:FindFirstChild("Vault_" .. tostring(i))
+			if vaultPart and vaultPart:IsA("BasePart") then
+				vaultLabels[i] = makeBeacon(vaultPart, "WpVault", 6.2, 134, Color3.fromRGB(250, 204, 21))
+			end
+		end
+		local vSnap = state.vaults[i]
+		local showPeek = state.phase == "PEEK" and vSnap ~= nil and not vSnap.scanned
+		local showBid = state.phase == "BIDDING" and state.activeVaultIndex == i
+		if showBid then
+			setBeaconState(vaultLabels[i], true, withDist(vaultLabels[i], Localization.t(lang, "wp_vault_bid"), myPos), Color3.fromRGB(250, 204, 21))
+		elseif showPeek then
+			setBeaconState(vaultLabels[i], true, withDist(vaultLabels[i], Localization.t(lang, "wp_vault_peek"), myPos), Color3.fromRGB(192, 132, 252))
+		else
+			setBeaconState(vaultLabels[i], false, nil, nil)
+		end
+	end
+
+	if not altarLabel or not altarLabel.Parent then
+		local altar = map:FindFirstChild("SealingAltarRing")
+		if altar and altar:IsA("BasePart") then
+			altarLabel = makeBeacon(altar, "WpAltar", 4.4, 140, Color3.fromRGB(56, 189, 248))
+		end
+	end
+	local hasUnpurifiedCurse = false
+	for _, rel in ipairs(state.playerData.relics) do
+		if rel.rarity == "CURSED" and not rel.purified and not rel.sold then
+			hasUnpurifiedCurse = true
+			break
+		end
+	end
+	setBeaconState(
+		altarLabel,
+		state.phase == "NIGHT_HAUNT" and hasUnpurifiedCurse,
+		withDist(altarLabel, Localization.t(lang, "wp_altar_seal"), myPos),
+		Color3.fromRGB(56, 189, 248)
+	)
+
+	local mySlot = 0
+	local myUserId = Players.LocalPlayer.UserId
+	for _, g in ipairs(state.galleries) do
+		if g.ownerId == myUserId then
+			mySlot = g.slotIndex
+			break
+		end
+	end
+	if mySlot ~= gallerySlotAttached or not galleryLabel or not galleryLabel.Parent then
+		destroyBeacon(galleryLabel)
+		galleryLabel = nil
+		gallerySlotAttached = mySlot
+		if mySlot > 0 then
+			local gBase = map:FindFirstChild("GalleryBase_" .. tostring(mySlot))
+			if gBase and gBase:IsA("BasePart") then
+				galleryLabel = makeBeacon(gBase, "WpGallery", 4.8, 136, Color3.fromRGB(74, 222, 128))
+			end
+		end
+	end
+	setBeaconState(
+		galleryLabel,
+		state.phase == "SETTLEMENT" and mySlot > 0,
+		withDist(galleryLabel, Localization.t(lang, "wp_gallery_home"), myPos),
+		Color3.fromRGB(74, 222, 128)
+	)
+end
+
+return WaypointController
+]]></ProtectedString>
+      </Properties>
+    </Item>
+    <Item class="ModuleScript" referent="RBX1000026">
       <Properties>
         <string name="Name">WorldAnimator</string>
         <ProtectedString name="Source"><![CDATA[--!strict

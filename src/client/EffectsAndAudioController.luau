@@ -22,6 +22,8 @@ local EffectsAndAudioController = {}
 
 local sfxEnabled = true
 local bgmEnabled = true
+local bgmVolumeScale = 1.0
+local sfxVolumeScale = 1.0
 local currentMood = ""
 local reduceMotion = false
 local focusBinding = "HauntedAuctionLotFocus"
@@ -61,6 +63,10 @@ local sfxList: { Sound } = {
 	sounds.coins,
 	sounds.shatter,
 }
+local baseSfxVolumes: { [Sound]: number } = {}
+for _, audio in ipairs(sfxList) do
+	baseSfxVolumes[audio] = audio.Volume
+end
 -- Khi chưa upload nhạc riêng, giữ nền âm thanh cũ ở mức nhỏ.
 local hasScore = GameConfig.BGM_ASSET_ID > 0
 local bgm = sound("AuctionBGM", if hasScore then tostring(GameConfig.BGM_ASSET_ID) else "9116394545", 0, true)
@@ -77,7 +83,7 @@ local function syncBgmMood(state: GameTypes.StatePayload)
 		return
 	end
 	currentMood = mood
-	if not bgmEnabled then
+	if not bgmEnabled or bgmVolumeScale <= 0 then
 		bgm:Stop()
 		return
 	end
@@ -87,6 +93,7 @@ local function syncBgmMood(state: GameTypes.StatePayload)
 		targetVol = if mood == "BLOOD" then 0.18 elseif mood == "NIGHT" then 0.14 else 0.1
 		targetSpeed = if mood == "BLOOD" then 0.84 elseif mood == "NIGHT" then 0.94 else 1
 	end
+	targetVol *= bgmVolumeScale
 	if not bgm.IsPlaying then
 		bgm.Volume = 0
 		bgm.PlaybackSpeed = targetSpeed
@@ -119,10 +126,54 @@ function EffectsAndAudioController.isBgmEnabled(): boolean
 	return bgmEnabled
 end
 
-local function play(audio: Sound, speed: number?)
+function EffectsAndAudioController.getBgmVolume(): number
+	return bgmVolumeScale
+end
+
+function EffectsAndAudioController.setBgmVolume(vol: number)
+	bgmVolumeScale = math.clamp(vol, 0, 1)
+	bgmEnabled = bgmVolumeScale > 0
+	if bgmTween then
+		bgmTween:Cancel()
+	end
+	if not bgmEnabled then
+		bgm:Stop()
+		currentMood = ""
+	else
+		local baseVol = if currentMood == "BLOOD" then 0.09 elseif currentMood == "NIGHT" then 0.07 else 0.04
+		if hasScore then
+			baseVol = if currentMood == "BLOOD" then 0.18 elseif currentMood == "NIGHT" then 0.14 else 0.1
+		end
+		bgm.Volume = baseVol * bgmVolumeScale
+		if not bgm.IsPlaying then
+			bgm:Play()
+		end
+	end
+end
+
+function EffectsAndAudioController.getSfxVolume(): number
+	return sfxVolumeScale
+end
+
+function EffectsAndAudioController.setSfxVolume(vol: number)
+	sfxVolumeScale = math.clamp(vol, 0, 1)
+	sfxEnabled = sfxVolumeScale > 0
 	if not sfxEnabled then
+		for _, audio in ipairs(sfxList) do
+			audio:Stop()
+		end
+	else
+		for _, audio in ipairs(sfxList) do
+			audio.Volume = (baseSfxVolumes[audio] or 0.3) * sfxVolumeScale
+		end
+	end
+end
+
+local function play(audio: Sound, speed: number?)
+	if not sfxEnabled or sfxVolumeScale <= 0 then
 		return
 	end
+	audio.Volume = (baseSfxVolumes[audio] or 0.3) * sfxVolumeScale
 	audio.PlaybackSpeed = speed or 1
 	audio.TimePosition = 0
 	audio:Play()
@@ -140,7 +191,7 @@ function EffectsAndAudioController.playHeartbeat(active: boolean)
 end
 
 function EffectsAndAudioController.playGavel(final: boolean)
-	sounds.gavel.Volume = if final then 0.95 else 0.72
+	baseSfxVolumes[sounds.gavel] = if final then 0.95 else 0.72
 	play(sounds.gavel, if final then 1 else 1.12)
 end
 
