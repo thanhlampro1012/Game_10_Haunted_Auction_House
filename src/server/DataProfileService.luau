@@ -550,11 +550,13 @@ function DataProfileService.gallerySnapshot(relics: { GameTypes.RelicItem }, mul
 	for _, rel in ipairs(relics) do
 		if not rel.sold and #out < GameConfig.MAX_RELICS_PER_PLAYER then
 			local purify = multiplier ~= nil and rel.rarity == "CURSED" and not rel.purified
+			local nextRarity: GameTypes.RelicRarity = if purify then "PURIFIED" else rel.rarity
+			local nextMutation: GameTypes.RelicMutation = rel.mutation or "NONE"
 			table.insert(out, {
 				nameKey = rel.nameKey,
-				rarity = if purify then "PURIFIED" else rel.rarity,
+				rarity = nextRarity,
 				curseLevel = if purify then 0 else math.clamp(rel.curseLevel, 0, 100),
-				mutation = rel.mutation or "NONE",
+				mutation = nextMutation,
 				baseValue = math.floor(rel.baseValue),
 				incomePerSec = math.floor(rel.incomePerSec * (if purify then multiplier or 1 else 1)),
 				pedestalIndex = math.clamp(math.floor(rel.pedestalIndex), 1, GameConfig.MAX_RELICS_PER_PLAYER),

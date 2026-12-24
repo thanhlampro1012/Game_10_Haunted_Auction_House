@@ -52,6 +52,15 @@ local sounds = {
 	coins = sound("CoinGain", "9125509503", 0.28),
 	shatter = sound("CurseBreak", "9114592102", 0.3),
 }
+local sfxList: { Sound } = {
+	sounds.gavel,
+	sounds.bid,
+	sounds.scan,
+	sounds.heartbeat,
+	sounds.seal,
+	sounds.coins,
+	sounds.shatter,
+}
 -- Khi chưa upload nhạc riêng, giữ nền âm thanh cũ ở mức nhỏ.
 local hasScore = GameConfig.BGM_ASSET_ID > 0
 local bgm = sound("AuctionBGM", if hasScore then tostring(GameConfig.BGM_ASSET_ID) else "9116394545", 0, true)
@@ -200,7 +209,7 @@ end)
 function EffectsAndAudioController.setSfxEnabled(enabled: boolean)
 	sfxEnabled = enabled
 	if not enabled then
-		for _, audio in pairs(sounds) do
+		for _, audio in ipairs(sfxList) do
 			audio:Stop()
 		end
 	elseif danger then

@@ -17,7 +17,7 @@ ROOT = Path(__file__).resolve().parent.parent
 PROJECT_NAME = "Game_10_Haunted_Auction_House"
 REQUIRED_FILES = [
     ".luaurc", "rokit.toml", "selene.toml", "default.project.json", ".vscode/tasks.json", ".gitignore",
-    "README.md", "AGENTS.md", "GDD_CHI_TIET.md", "MASTER_PROMPTS_5_PHA_ANTI_IDE.md",
+    "README.md", "AGENTS.md", "GDD_CHI_TIET.md", "MASTER_PROMPTS_5_PHA_ANTI_IDE.md", "QA_RELEASE_CHECKLIST.md",
     "STUDIO_COMMAND_BAR_BUILD_MAP.luau",
     f"{PROJECT_NAME}_MVP.rbxlx", f"{PROJECT_NAME}_Package.rbxmx", "sourcemap.json",
     "src/shared/GameTypes.luau", "src/shared/RemoteNames.luau", "src/shared/Localization.luau",
@@ -277,7 +277,7 @@ def check_live_ids(config: str, game: str) -> list[str]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--live", action="store_true", help="Require all six asset IDs and six badge IDs")
+    parser.add_argument("--live", "--release", dest="live", action="store_true", help="Require all six asset IDs and six badge IDs")
     args = parser.parse_args()
     if not __debug__:
         raise RuntimeError("Run without -O so validation assertions are enabled")
@@ -403,6 +403,21 @@ def main() -> None:
         subprocess.run([sys.executable, "tools/test_remote_guards.py", "--luau", luau], cwd=ROOT, check=True)
     else:
         print("[INFO] Offline fuzz not run. Set LUAU_CLI or run tools/test_remote_guards.py --luau <path>")
+
+    lsp = env.get("LUAU_LSP_BIN")
+    if not (lsp and Path(lsp).exists()):
+        lsp = shutil.which("luau-lsp", path=env["PATH"])
+    defs = env.get("LUAU_DEFS")
+    if lsp and defs and Path(defs).exists():
+        r = subprocess.run([lsp, "analyze", "--platform=roblox", f"--definitions={defs}", "--sourcemap=sourcemap.json", "src"],
+                           cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
+        out = (r.stdout or "") + (r.stderr or "")
+        errs = [ln for ln in out.splitlines() if re.search(r"TypeError|SyntaxError|DeprecatedApi|UnknownGlobal|Sourcemap parsing failed", ln)]
+        assert not errs, "luau-lsp errors:\n" + "\n".join(errs[:40])
+        print("[PASS] Extra: luau-lsp strict type check (0 errors, sourcemap synced)")
+    else:
+        print("[INFO] luau-lsp skipped (set LUAU_LSP_BIN & LUAU_DEFS)")
+
     print(f"=== ALL 12/12 CHECKS PASSED: {PROJECT_NAME} ===")
 
 
