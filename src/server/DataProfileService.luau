@@ -54,6 +54,8 @@ export type StoredProfile = {
 local DataProfileService = {}
 
 local DATASTORE_NAME = "HauntedAuctionHouse_LIVE_v1"
+local EFFECTIVE_DATASTORE_NAME = if RunService:IsStudio() then "HauntedAuctionHouse_STUDIO_v1" else DATASTORE_NAME
+local RECEIPT_ARCHIVE_NAME = if RunService:IsStudio() then "HauntedAuction_Receipts_STUDIO_v1" else "HauntedAuction_Receipts_v1"
 local SCHEMA_VERSION = 5
 local RECEIPT_LIMIT = 50
 local MAX_ATTEMPTS = 4
@@ -187,7 +189,7 @@ end
 
 function DataProfileService.init()
 	local ok, storeOrErr = pcall(function()
-		return DataStoreService:GetDataStore(DATASTORE_NAME)
+		return DataStoreService:GetDataStore(EFFECTIVE_DATASTORE_NAME)
 	end)
 	if ok then
 		dataStore = storeOrErr :: DataStore
@@ -959,7 +961,7 @@ local function checkArchive(session: Session, id: string): (boolean, boolean)
 	end
 	local oldest = order[1]
 	local ok, duplicate = retry(function()
-		local archive = DataStoreService:GetDataStore("HauntedAuction_Receipts_v1", tostring(session.userId))
+		local archive = DataStoreService:GetDataStore(RECEIPT_ARCHIVE_NAME, tostring(session.userId))
 		local options = Instance.new("DataStoreGetOptions")
 		options.UseCache = false
 		if archive:GetAsync(id, options) == true then

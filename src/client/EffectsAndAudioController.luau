@@ -36,11 +36,13 @@ local preload: { Sound } = {}
 local function sound(name: string, id: string, volume: number, looped: boolean?): Sound
 	local audio = Instance.new("Sound")
 	audio.Name = name
-	audio.SoundId = "rbxassetid://" .. id
+	if id ~= "" then
+		audio.SoundId = "rbxassetid://" .. id
+		table.insert(preload, audio)
+	end
 	audio.Volume = volume
 	audio.Looped = looped == true
 	audio.Parent = SoundService
-	table.insert(preload, audio)
 	return audio
 end
 
@@ -67,9 +69,9 @@ local baseSfxVolumes: { [Sound]: number } = {}
 for _, audio in ipairs(sfxList) do
 	baseSfxVolumes[audio] = audio.Volume
 end
--- Khi chưa upload nhạc riêng, giữ nền âm thanh cũ ở mức nhỏ.
+-- Khi chưa upload nhạc riêng (BGM_ASSET_ID <= 0), giữ yên lặng thay vì lặp lại SFX SealCast.
 local hasScore = GameConfig.BGM_ASSET_ID > 0
-local bgm = sound("AuctionBGM", if hasScore then tostring(GameConfig.BGM_ASSET_ID) else "9116394545", 0, true)
+local bgm = sound("AuctionBGM", if hasScore then tostring(GameConfig.BGM_ASSET_ID) else "", 0, true)
 local bgmTween: Tween? = nil
 task.defer(function()
 	pcall(function()
@@ -83,16 +85,12 @@ local function syncBgmMood(state: GameTypes.StatePayload)
 		return
 	end
 	currentMood = mood
-	if not bgmEnabled or bgmVolumeScale <= 0 then
+	if not hasScore or not bgmEnabled or bgmVolumeScale <= 0 then
 		bgm:Stop()
 		return
 	end
-	local targetVol = if mood == "BLOOD" then 0.09 elseif mood == "NIGHT" then 0.07 else 0.04
-	local targetSpeed = if mood == "BLOOD" then 0.24 elseif mood == "NIGHT" then 0.30 else 0.42
-	if hasScore then
-		targetVol = if mood == "BLOOD" then 0.18 elseif mood == "NIGHT" then 0.14 else 0.1
-		targetSpeed = if mood == "BLOOD" then 0.84 elseif mood == "NIGHT" then 0.94 else 1
-	end
+	local targetVol = if mood == "BLOOD" then 0.18 elseif mood == "NIGHT" then 0.14 else 0.1
+	local targetSpeed = if mood == "BLOOD" then 0.84 elseif mood == "NIGHT" then 0.94 else 1
 	targetVol *= bgmVolumeScale
 	if not bgm.IsPlaying then
 		bgm.Volume = 0
@@ -136,14 +134,11 @@ function EffectsAndAudioController.setBgmVolume(vol: number)
 	if bgmTween then
 		bgmTween:Cancel()
 	end
-	if not bgmEnabled then
+	if not hasScore or not bgmEnabled then
 		bgm:Stop()
 		currentMood = ""
 	else
-		local baseVol = if currentMood == "BLOOD" then 0.09 elseif currentMood == "NIGHT" then 0.07 else 0.04
-		if hasScore then
-			baseVol = if currentMood == "BLOOD" then 0.18 elseif currentMood == "NIGHT" then 0.14 else 0.1
-		end
+		local baseVol = if currentMood == "BLOOD" then 0.18 elseif currentMood == "NIGHT" then 0.14 else 0.1
 		bgm.Volume = baseVol * bgmVolumeScale
 		if not bgm.IsPlaying then
 			bgm:Play()

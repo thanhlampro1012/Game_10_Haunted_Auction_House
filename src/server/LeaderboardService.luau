@@ -2,6 +2,7 @@
 -- src/server/LeaderboardService.luau
 local DataStoreService = game:GetService("DataStoreService")
 local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
 local UserService = game:GetService("UserService")
 
 local DataProfileService = require(script.Parent:WaitForChild("DataProfileService"))
@@ -72,8 +73,9 @@ local function addBoard(map: Folder, partName: string, storeName: string, stat: 
 end
 
 function LeaderboardService.init(map: Folder)
-	addBoard(map, "Leaderboard_Coins", "HauntedAuction_LB_Coins_v1", "coins")
-	addBoard(map, "Leaderboard_Purified", "HauntedAuction_LB_Purified_v1", "purifiedTotal")
+	local suffix = if RunService:IsStudio() then "_STUDIO" else ""
+	addBoard(map, "Leaderboard_Coins", "HauntedAuction_LB_Coins_v1" .. suffix, "coins")
+	addBoard(map, "Leaderboard_Purified", "HauntedAuction_LB_Purified_v1" .. suffix, "purifiedTotal")
 end
 
 local function display(board: Board, scores: { Score }, global: boolean)
