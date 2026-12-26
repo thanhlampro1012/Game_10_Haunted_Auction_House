@@ -45,6 +45,7 @@ end
 function TradePanel.mount(gui: ScreenGui, toolbar: Frame, remote: RemoteEvent, initial: Lang, toast: (string) -> (), onOpen: () -> ())
 	local lang = initial
 	local session: Snapshot? = nil
+	local confirmPending = false
 	local state: GameTypes.StatePayload? = nil
 	local function t(key: string): string
 		return Localization.t(lang, key)
@@ -241,6 +242,9 @@ function TradePanel.mount(gui: ScreenGui, toolbar: Frame, remote: RemoteEvent, i
 		receive.Text = string.format(t("trade_get"), digits(peer.coins))
 		mine.Text, theirs.Text = status(own), status(peer)
 		lock.Text, unlock.Text, confirm.Text = t("trade_lock"), t("trade_unlock"), t("trade_confirm")
+		local canClickConfirm = not own.confirmed and not confirmPending
+		confirm.Active = canClickConfirm
+		confirm.AutoButtonColor = canClickConfirm
 		apply.Text = t("trade_set")
 		local data = if state then state.playerData else nil
 		balance.Text = string.format(t("trade_balance"), digits(if data then data.availableCoins else 0))
@@ -287,6 +291,12 @@ function TradePanel.mount(gui: ScreenGui, toolbar: Frame, remote: RemoteEvent, i
 		send("unlock", nil)
 	end)
 	confirm.Activated:Connect(function()
+		if confirmPending or (session and session.mine.confirmed) then
+			return
+		end
+		confirmPending = true
+		confirm.Active = false
+		confirm.AutoButtonColor = false
 		send("confirm", nil)
 	end)
 	apply.Activated:Connect(function()
@@ -309,6 +319,7 @@ function TradePanel.mount(gui: ScreenGui, toolbar: Frame, remote: RemoteEvent, i
 	remote.OnClientEvent:Connect(function(snapshot: Snapshot?)
 		local old = session
 		session = snapshot
+		confirmPending = false
 		if not snapshot then
 			backdrop.Visible = false
 		elseif not old or old.mine.coins ~= snapshot.mine.coins then

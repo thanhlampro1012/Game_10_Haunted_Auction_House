@@ -8892,8 +8892,19 @@ return TelemetryService
         <ProtectedString name="Source"><![CDATA[--!strict
 -- Hai profile dùng chung một quyết định bất biến. Khi chưa có quyết định,
 -- người đầu tiên khôi phục giao dịch sẽ hủy cả hai phía.
-local HttpService = game:GetService("HttpService")
+local okHttp, HttpServiceRaw = pcall(function()
+	return game:GetService("HttpService")
+end)
 local TradeJournal = {}
+local fallbackSeq = 0
+
+local function generateTradeId(): string
+	if okHttp and HttpServiceRaw then
+		return (HttpServiceRaw :: HttpService):GenerateGUID(false)
+	end
+	fallbackSeq += 1
+	return string.format("trade_v5_%d_%d_%d", os.time(), math.random(100000, 999999), fallbackSeq)
+end
 
 type Retry = (() -> unknown) -> (boolean, unknown)
 export type Side = {
@@ -8930,7 +8941,7 @@ local function finish(store: DataStore, key: string, id: string, decision: strin
 	local ok, saved = retry(function()
 		return store:UpdateAsync(key, function(old: unknown)
 			if transactionId(old) ~= id then
-				return old
+				return nil
 			end
 			local staged = old :: { [string]: unknown }
 			return if decision == "commit" then staged.after else staged.before
@@ -8977,7 +8988,7 @@ local function prepare(store: DataStore, side: Side, id: string, retry: Retry): 
 end
 
 function TradeJournal.exchange(store: DataStore, a: Side, b: Side, allowed: () -> boolean, retry: Retry): (string?, unknown, unknown)
-	local id = HttpService:GenerateGUID(false)
+	local id = generateTradeId()
 	local staged = prepare(store, a, id, retry) and prepare(store, b, id, retry)
 	local decision = decide(store, id, function()
 		return staged and allowed()
@@ -9256,6 +9267,7 @@ local function review(s: Session, mine: Offer, confirm: boolean, now: number)
 				return
 			end
 			s.committing = true
+			publish(s)
 			notify(s.a, "trade_saving")
 			notify(s.b, "trade_saving")
 			local committed = Auction.commitTrade(s.a, s.b, a, b, left.coins, right.coins)
@@ -12560,6 +12572,7 @@ end
 function TradePanel.mount(gui: ScreenGui, toolbar: Frame, remote: RemoteEvent, initial: Lang, toast: (string) -> (), onOpen: () -> ())
 	local lang = initial
 	local session: Snapshot? = nil
+	local confirmPending = false
 	local state: GameTypes.StatePayload? = nil
 	local function t(key: string): string
 		return Localization.t(lang, key)
@@ -12756,6 +12769,9 @@ function TradePanel.mount(gui: ScreenGui, toolbar: Frame, remote: RemoteEvent, i
 		receive.Text = string.format(t("trade_get"), digits(peer.coins))
 		mine.Text, theirs.Text = status(own), status(peer)
 		lock.Text, unlock.Text, confirm.Text = t("trade_lock"), t("trade_unlock"), t("trade_confirm")
+		local canClickConfirm = not own.confirmed and not confirmPending
+		confirm.Active = canClickConfirm
+		confirm.AutoButtonColor = canClickConfirm
 		apply.Text = t("trade_set")
 		local data = if state then state.playerData else nil
 		balance.Text = string.format(t("trade_balance"), digits(if data then data.availableCoins else 0))
@@ -12802,6 +12818,12 @@ function TradePanel.mount(gui: ScreenGui, toolbar: Frame, remote: RemoteEvent, i
 		send("unlock", nil)
 	end)
 	confirm.Activated:Connect(function()
+		if confirmPending or (session and session.mine.confirmed) then
+			return
+		end
+		confirmPending = true
+		confirm.Active = false
+		confirm.AutoButtonColor = false
 		send("confirm", nil)
 	end)
 	apply.Activated:Connect(function()
@@ -12824,6 +12846,7 @@ function TradePanel.mount(gui: ScreenGui, toolbar: Frame, remote: RemoteEvent, i
 	remote.OnClientEvent:Connect(function(snapshot: Snapshot?)
 		local old = session
 		session = snapshot
+		confirmPending = false
 		if not snapshot then
 			backdrop.Visible = false
 		elseif not old or old.mine.coins ~= snapshot.mine.coins then

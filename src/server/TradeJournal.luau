@@ -1,8 +1,19 @@
 --!strict
 -- Hai profile dùng chung một quyết định bất biến. Khi chưa có quyết định,
 -- người đầu tiên khôi phục giao dịch sẽ hủy cả hai phía.
-local HttpService = game:GetService("HttpService")
+local okHttp, HttpServiceRaw = pcall(function()
+	return game:GetService("HttpService")
+end)
 local TradeJournal = {}
+local fallbackSeq = 0
+
+local function generateTradeId(): string
+	if okHttp and HttpServiceRaw then
+		return (HttpServiceRaw :: HttpService):GenerateGUID(false)
+	end
+	fallbackSeq += 1
+	return string.format("trade_v5_%d_%d_%d", os.time(), math.random(100000, 999999), fallbackSeq)
+end
 
 type Retry = (() -> unknown) -> (boolean, unknown)
 export type Side = {
@@ -39,7 +50,7 @@ local function finish(store: DataStore, key: string, id: string, decision: strin
 	local ok, saved = retry(function()
 		return store:UpdateAsync(key, function(old: unknown)
 			if transactionId(old) ~= id then
-				return old
+				return nil
 			end
 			local staged = old :: { [string]: unknown }
 			return if decision == "commit" then staged.after else staged.before
@@ -86,7 +97,7 @@ local function prepare(store: DataStore, side: Side, id: string, retry: Retry): 
 end
 
 function TradeJournal.exchange(store: DataStore, a: Side, b: Side, allowed: () -> boolean, retry: Retry): (string?, unknown, unknown)
-	local id = HttpService:GenerateGUID(false)
+	local id = generateTradeId()
 	local staged = prepare(store, a, id, retry) and prepare(store, b, id, retry)
 	local decision = decide(store, id, function()
 		return staged and allowed()

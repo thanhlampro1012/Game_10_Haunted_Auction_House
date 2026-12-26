@@ -257,6 +257,7 @@ local function review(s: Session, mine: Offer, confirm: boolean, now: number)
 				return
 			end
 			s.committing = true
+			publish(s)
 			notify(s.a, "trade_saving")
 			notify(s.b, "trade_saving")
 			local committed = Auction.commitTrade(s.a, s.b, a, b, left.coins, right.coins)
